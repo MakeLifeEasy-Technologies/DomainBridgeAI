@@ -1,0 +1,17 @@
+node_modules
+.next
+out
+coverage
+.vercel
+__pycache__/
+.venv/
+venv/
+*.py[cod]
+*.tsbuildinfo
+npm-debug.log*
+.DS_Store
+.env*
+!.env.example
+/data/users.enc
+/data/users.enc.lock
+/data/users.enc.*.tmp
