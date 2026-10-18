@@ -19,7 +19,8 @@ DomainBridge AI uses server-issued roles. A person cannot select a more privileg
 
 ## User / Free (`user`, `free`)
 
-- Can create a Free account with an email and password, sign in, use the procurement workspace, and prepare purchase-order/supplier follow-ups for human review.
+- Can sign in to an administrator-provisioned Free account, use the procurement workspace, and prepare purchase-order/supplier follow-ups for human review.
+- Public self-registration is disabled by default until the account database integration is ready.
 - Receives only the ordinary User role; registration does not grant workflow administration or platform access.
 - Cannot open the admin user directory or Super Admin console and cannot change administrator-only workflow controls.
 

@@ -56,6 +56,8 @@ const accessOptions = [
 ];
 
 export default function PackagesPage() {
+  const publicSignupEnabled = process.env.PUBLIC_SIGNUP_ENABLED === "true";
+
   return (
     <main className="packages-page">
       <header className="login-brandbar">
@@ -77,7 +79,11 @@ export default function PackagesPage() {
           <article key={option.name} className={`package-card ${option.className}`}>
             <p className="package-ad-label">{option.name}</p>
             <h2>{option.title}</h2>
-            <p className="package-description">{option.description}</p>
+            <p className="package-description">
+              {option.name === "FREE ACCESS" && !publicSignupEnabled
+                ? "Sign in with access provisioned by your workspace administrator."
+                : option.description}
+            </p>
             <p className="package-price">
               <span className="package-currency">₹</span>{option.price}
               <span>{option.priceDetail}</span>
@@ -85,10 +91,18 @@ export default function PackagesPage() {
             <ul>
               {option.features.map((feature) => <li key={feature}>{feature}</li>)}
             </ul>
-            <a className={`package-cta ${option.actionStyle}`} href={option.href}>
-              {option.action} <span aria-hidden="true">→</span>
+            <a
+              className={`package-cta ${option.actionStyle}`}
+              href={option.name === "FREE ACCESS" && !publicSignupEnabled ? "/login?package=free" : option.href}
+            >
+              {option.name === "FREE ACCESS" && !publicSignupEnabled ? "Sign in to Free access" : option.action}
+              <span aria-hidden="true">→</span>
             </a>
-            <p className="package-login-hint">{option.note}</p>
+            <p className="package-login-hint">
+              {option.name === "FREE ACCESS" && !publicSignupEnabled
+                ? "Access is currently provisioned by the workspace administrator."
+                : option.note}
+            </p>
           </article>
         ))}
       </section>
@@ -118,3 +132,5 @@ export default function PackagesPage() {
     </main>
   );
 }
+
+export const dynamic = "force-dynamic";

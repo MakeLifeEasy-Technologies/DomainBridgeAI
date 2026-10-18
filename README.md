@@ -1,6 +1,6 @@
 # DomainBridge AI
 
-DomainBridge AI is a MakeLifeEasy procurement-workspace prototype. It provides role-based sign-in, a Free account flow, a Package 1 promotion, and a purchase-order/supplier workflow interface. It is not connected to a production procurement database or the team's deployed domain-model endpoint.
+DomainBridge AI is a MakeLifeEasy procurement-workspace prototype. It provides role-based sign-in, environment-provisioned development access, a Package 1 promotion, and a purchase-order/supplier workflow interface. Public self-registration is disabled by default until persistent database storage is connected. The app is not connected to a production procurement database or the team's deployed domain-model endpoint.
 
 ## Run locally
 
@@ -13,6 +13,7 @@ Configure the private `.env.local` before starting the app:
 
 - Set unique `SUPERADMIN_USERNAME`, `SUPERADMIN_PASSWORD`, `SUPERADMIN_ROLE=super_admin`, and `AUTH_SECRET` (at least 32 random characters).
 - Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_ROLE=admin`, and optional environment-provisioned `USER_EMAIL`, `USER_PASSWORD`, `USER_ROLE=user`, and `PACKAGE1_USERNAME` / `PACKAGE1_PASSWORD`.
+- Keep `PUBLIC_SIGNUP_ENABLED=false` until registration is backed by the intended database. Set it to `true` only in a local environment when explicitly testing registration.
 - Configure all authentication secrets privately in `.env.local`; never commit live credentials.
 
 Start the Next.js application:
@@ -25,7 +26,11 @@ Open `http://localhost:3000`. The package page is at `/packages`.
 
 ## Accounts and access
 
-Visitors can choose **Create a Free account** from the package page or sign-in page. Self-registered Free accounts receive only the User role.
+The dev deployment can provide a single User login with `USER_EMAIL`, `USER_PASSWORD`, and `USER_ROLE=user`. Set these only in the dev host's server-side environment/secret settings, use a unique development password, and share it privately with the intended tester. Do not commit credential values. Additional independent named User accounts need a database-backed identity implementation.
+
+Protect the shared dev hostname with Cloudflare Access and allow only invited team email addresses; this is an additional gate, not a replacement for app sign-in.
+
+Public self-registration is disabled by default. With `PUBLIC_SIGNUP_ENABLED=false`, the login page hides its signup link, the packages page directs users to sign in, direct visits to `/register` return to login with an explanation, and the registration API rejects requests. Keep this disabled on shared dev deployments until account storage is connected to the intended database.
 
 Admin and Super Admin can review the user directory at `/admin/users`; it displays account identifiers, roles, packages, and creation dates, never passwords or password hashes. Super Admin alone can access `/super-admin`. Bootstrap accounts are environment-configured. See [role boundaries and responsibilities](./docs/ROLE-RESPONSIBILITIES.md) for the exact access rules.
 
@@ -33,7 +38,7 @@ Account and procurement database integration is pending. Do not use this prototy
 
 ## Packages and domain catalog
 
-- **Free (₹0):** self-registration and the ordinary User workspace; DomainBridge-hosted model/API access is planned after the model service is connected.
+- **Free (₹0):** the ordinary User workspace; development access is provisioned by the administrator while public registration is disabled. DomainBridge-hosted model/API access is planned after the model service is connected.
 - **Bring your own model/API (indicative ₹999):** planned; provider-key integration and final billing terms are not enabled or confirmed.
 - **Private model access (indicative ₹1,999):** planned; isolation/security scope, availability, and final billing terms require technical confirmation.
 - Package 1 sign-in uses separate administrator-provisioned credentials and currently has ordinary User permissions. Checkout is not integrated; displayed prices do not collect payment.

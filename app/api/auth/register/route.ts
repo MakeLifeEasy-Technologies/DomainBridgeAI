@@ -5,6 +5,13 @@ import { createFreeUser, DuplicateUserError } from "@/app/lib/user-store";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  if (process.env.PUBLIC_SIGNUP_ENABLED !== "true") {
+    return NextResponse.json(
+      { error: "Free account registration is currently disabled. Contact the workspace administrator." },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   let body: { email?: unknown; password?: unknown };
   try {
     body = await request.json();

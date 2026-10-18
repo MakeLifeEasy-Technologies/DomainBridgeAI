@@ -6,11 +6,19 @@ export async function middleware(request: NextRequest) {
 
   if (
     pathname === "/api/auth/login"
-    || pathname === "/api/auth/register"
     || pathname === "/api/auth/logout"
     || pathname === "/api/auth/session"
   ) {
     return NextResponse.next();
+  }
+
+  if (pathname === "/api/auth/register") {
+    return process.env.PUBLIC_SIGNUP_ENABLED === "true"
+      ? NextResponse.next()
+      : NextResponse.json(
+        { error: "Free account registration is currently disabled. Contact the workspace administrator." },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
   }
 
   if (pathname === "/packages") {
@@ -30,6 +38,10 @@ export async function middleware(request: NextRequest) {
   }
 
   if (pathname === "/register") {
+    if (process.env.PUBLIC_SIGNUP_ENABLED !== "true") {
+      return NextResponse.redirect(new URL("/login?signup=disabled", request.url));
+    }
+
     return session
       ? NextResponse.redirect(new URL("/", request.url))
       : NextResponse.next();

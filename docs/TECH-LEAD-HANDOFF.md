@@ -5,7 +5,7 @@ This handoff describes how to enter the current workspace and continue technical
 ## Sign-in
 
 - **Packages and access overview:** `/packages`
-- **Free account creation:** `/register`
+- **Free account creation:** `/register` only when `PUBLIC_SIGNUP_ENABLED=true`; disabled by default.
 - **Free sign-in:** `/login?package=free`
 - **Package 1 sign-in:** `/login?package=package1`
 - **Workspace:** `/`
@@ -25,7 +25,11 @@ The owner is arranging lead access. There is no separate `technical_lead` role i
 
 Environment-based bootstrap accounts are configured by the owner. This build supports one environment-configured Admin account (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_ROLE=admin`); it does not yet issue separate named Admin credentials for multiple leads. Do not share a single Admin login among several people. If each lead needs an individual identity, coordinate that requirement with the owner before access is granted; named administrator provisioning needs an identity-management change.
 
-Free registration is self-service, but it creates only a User account. It is not a route to technical/admin access.
+For a restricted dev preview, provision one User account with `USER_EMAIL`, `USER_PASSWORD`, and `USER_ROLE=user` in the dev host's server-side environment settings. Use a unique development password, share it privately with the intended tester, and never put credentials in Git or this document. The current build supports one environment-provisioned User account.
+
+Place the dev hostname behind Cloudflare Access and allow only invited team email addresses. Keep application sign-in enabled as a separate layer.
+
+Public signup is disabled by default. Keep `PUBLIC_SIGNUP_ENABLED=false` on shared dev deployments until account registration is integrated with the planned database. The login and package pages hide or replace the signup action, direct `/register` visits redirect with an explanatory message, and the registration API independently rejects requests. Set the flag to `true` only for local registration testing.
 
 ## Local environment
 
@@ -33,7 +37,8 @@ Free registration is self-service, but it creates only a User account. It is not
 2. Copy `.env.example` to a private `.env.local` only if a local environment is not already provisioned.
 3. Ask the owner to configure and securely deliver any required local credentials. Never copy private deployment secrets from another person's machine or commit `.env.local`.
 4. Set a unique `AUTH_SECRET` (at least 32 characters) and the authentication settings provided by the owner.
-5. Start the web app with `npm run dev`. To run the mock Python workflow service in another terminal, install `backend/requirements.txt` and use `python3 -m uvicorn backend.server:app --host 127.0.0.1 --port 8000`.
+5. Keep `PUBLIC_SIGNUP_ENABLED=false` for a shared preview. If testing registration locally, set it to `true` only in the private local environment.
+6. Start the web app with `npm run dev`. To run the mock Python workflow service in another terminal, install `backend/requirements.txt` and use `python3 -m uvicorn backend.server:app --host 127.0.0.1 --port 8000`.
 
 For a non-local administrator account, the private server environment must define `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_ROLE=admin`, plus the shared `AUTH_SECRET`. The owner should provision/rotate these values and deliver the login identifier and password privately. Never place live credential values in this handoff, source control, screenshots, logs, chat, or browser automation.
 
