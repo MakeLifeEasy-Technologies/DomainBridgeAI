@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import AuthControls from "./auth-controls";
 import type { UserRole } from "./lib/auth";
 
@@ -164,8 +164,10 @@ export default function Home() {
   const [result, setResult] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [inputMode, setInputMode] = useState<"upload" | "manual">("upload");
-  const [uploadSummary, setUploadSummary] = useState("No CSV or file imported yet.");
+  const [uploadSummary, setUploadSummary] = useState("No file selected yet.");
   const [uploadPreview, setUploadPreview] = useState<Record<string, string>[]>([]);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [isReadingUpload, setIsReadingUpload] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<"free" | "premium">("free");
   const [selectedDomain, setSelectedDomain] = useState<(typeof domainModels)[number]["id"]>("automobile");
   const [isFlowEditorOpen, setIsFlowEditorOpen] = useState(false);
@@ -386,22 +388,45 @@ export default function Home() {
     }));
   };
 
-  const handleFileUpload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const text = await file.text();
-    const parsedRows = parseCsvRows(text);
-
-    if (parsedRows.length === 0) {
-      setUploadSummary(`No usable rows found in ${file.name}. Please upload a CSV with headers.`);
+  const processSupplierFile = async (file: File) => {
+    if (!/\.(csv|txt)$/i.test(file.name)) {
+      setUploadSummary("Choose a CSV or plain-text file to continue.");
       setUploadPreview([]);
       return;
     }
 
-    setUploadSummary(`Loaded ${parsedRows.length} row(s) from ${file.name}.`);
-    setUploadPreview(parsedRows);
-    applyParsedCsvRow(parsedRows[0]);
+    setIsReadingUpload(true);
+    try {
+      const parsedRows = parseCsvRows(await file.text());
+      if (parsedRows.length === 0) {
+        setUploadSummary(`No usable rows found in ${file.name}. Upload a CSV with column headers.`);
+        setUploadPreview([]);
+        return;
+      }
+
+      setUploadSummary(`Imported ${file.name} · ${parsedRows.length} rows`);
+      setUploadPreview(parsedRows);
+      applyParsedCsvRow(parsedRows[0]);
+    } catch (error) {
+      console.error("Unable to read the selected supplier file.", error);
+      setUploadSummary(`Couldn't read ${file.name}. Try another CSV or text file.`);
+      setUploadPreview([]);
+    } finally {
+      setIsReadingUpload(false);
+    }
+  };
+
+  const handleFileUpload = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file) void processSupplierFile(file);
+  };
+
+  const handleFileDrop = (event: DragEvent<HTMLLabelElement>) => {
+    event.preventDefault();
+    setIsDraggingFile(false);
+    const file = event.dataTransfer.files[0];
+    if (file) void processSupplierFile(file);
   };
 
   const addSubagent = () => {
@@ -938,12 +963,59 @@ export default function Home() {
             <div style={styles.card}>
               <h2 style={styles.cardTitle}>3. Upload supplier data</h2>
 
-              <div className="supplier-upload-box" style={styles.uploadBox}>
-                <label htmlFor="csv-upload" style={styles.uploadLabelButton}>Choose CSV / text file</label>
-                <input id="csv-upload" type="file" accept=".csv,.txt,.json" onChange={handleFileUpload} style={styles.fileInputHidden} />
-              </div>
+              <label
+                className={`supplier-upload-box${isDraggingFile ? " is-dragging" : ""}${uploadPreview.length ? " has-file" : ""}`}
+                htmlFor="csv-upload"
+                onDragEnter={(event) => {
+                  event.preventDefault();
+                  setIsDraggingFile(true);
+                }}
+                onDragOver={(event) => event.preventDefault()}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                    setIsDraggingFile(false);
+                  }
+                }}
+                onDrop={handleFileDrop}
+              >
+                <input
+                  aria-describedby="supplier-upload-help"
+                  className="supplier-upload-input"
+                  id="csv-upload"
+                  type="file"
+                  accept=".csv,.txt,text/csv,text/plain"
+                  onChange={handleFileUpload}
+                />
+                <span aria-hidden="true" className="supplier-upload-icon">
+                  <svg viewBox="0 0 32 32" fill="none">
+                    <path d="M16 21V5m0 0L9.5 11.5M16 5l6.5 6.5M6 20v5.5A2.5 2.5 0 0 0 8.5 28h15a2.5 2.5 0 0 0 2.5-2.5V20" />
+                  </svg>
+                </span>
+                <span className="supplier-upload-title">
+                  {isDraggingFile ? "Drop your file to upload" : uploadPreview.length ? "Upload another supplier file" : "Drop your supplier file here"}
+                </span>
+                <span className="supplier-upload-description" id="supplier-upload-help">
+                  or <span className="supplier-upload-browse">browse files</span> from your device
+                </span>
+                <span className="supplier-upload-formats">CSV or plain text · Column headers recommended</span>
+              </label>
 
-              <p style={styles.uploadMeta}>{uploadSummary}</p>
+              <div
+                aria-live="polite"
+                className={`supplier-upload-status${uploadPreview.length ? " is-ready" : ""}`}
+                role="status"
+              >
+                <span aria-hidden="true" className="supplier-upload-status-icon">
+                  {isReadingUpload ? (
+                    <span className="supplier-upload-spinner" />
+                  ) : uploadPreview.length ? (
+                    <svg viewBox="0 0 20 20" fill="none"><path d="m5 10.5 3.2 3.2L15.5 6" /></svg>
+                  ) : (
+                    <svg viewBox="0 0 20 20" fill="none"><path d="M10 6v4m0 3h.01M17.3 10a7.3 7.3 0 1 1-14.6 0 7.3 7.3 0 0 1 14.6 0Z" /></svg>
+                  )}
+                </span>
+                <span>{isReadingUpload ? "Reading your file..." : uploadSummary}</span>
+              </div>
 
               {uploadPreview.length > 0 && (
                 <div style={styles.uploadPreview}>
@@ -1514,51 +1586,6 @@ const styles: Record<string, CSSProperties> = {
     color: "#edf4ff",
     outline: "none",
     boxShadow: "inset 0 1px 2px rgba(15, 23, 42, 0.02)",
-  },
-  uploadBox: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 12,
-    padding: 18,
-    borderRadius: 16,
-    background: "linear-gradient(135deg, rgba(17, 28, 44, 0.96) 0%, rgba(24, 38, 64, 0.96) 100%)",
-    border: "1px dashed rgba(161, 180, 255, 0.38)",
-    minWidth: 250,
-    boxShadow: "inset 0 0 0 1px rgba(99, 102, 241, 0.05)",
-  },
-  uploadLabel: {
-    fontWeight: 700,
-    color: "#dfeaff",
-    cursor: "pointer",
-  },
-  uploadLabelButton: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: "fit-content",
-    borderRadius: 12,
-    padding: "11px 16px",
-    background: "linear-gradient(135deg, #4a5cff 0%, #6d7bff 100%)",
-    color: "#ffffff",
-    fontWeight: 800,
-    cursor: "pointer",
-    boxShadow: "0 12px 24px rgba(74, 92, 255, 0.22)",
-  },
-  fileInput: {
-    width: "100%",
-    borderRadius: 10,
-    padding: 8,
-    background: "rgba(13, 24, 39, 0.85)",
-    border: "1px solid rgba(159, 177, 235, 0.4)",
-    color: "#edf4ff",
-  },
-  fileInputHidden: {
-    display: "none",
-  },
-  uploadMeta: {
-    marginTop: 12,
-    color: "#d4e0ff",
-    fontSize: 14,
   },
   uploadPreview: {
     marginTop: 20,

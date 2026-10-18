@@ -126,10 +126,6 @@ export default function RegisterPage() {
           </form>
 
           <p className="login-account-link">Already registered? <a href="/login?package=free">Sign in</a></p>
-          <div className="login-security-note">
-            <span aria-hidden="true">↗</span>
-            <p>Passwords are salted and hashed; account records are encrypted before being stored locally.</p>
-          </div>
         </div>
       </section>
 

@@ -2722,3 +2722,170 @@ textarea:focus-visible {
     min-height: 0;
   }
 }
+
+#domainbridge-app .workflow-configuration-grid .supplier-upload-box {
+  position: relative;
+  display: flex;
+  min-height: 220px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 28px;
+  border: 1px dashed #b5c8af !important;
+  border-radius: 14px !important;
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(234, 242, 228, .88), transparent 72%),
+    linear-gradient(145deg, #fbfcf9, #f5f8f2) !important;
+  color: #344b39 !important;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 4px rgba(255,255,255,.7), 0 5px 16px rgba(42, 60, 43, .035) !important;
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+#domainbridge-app .supplier-upload-box:hover,
+#domainbridge-app .supplier-upload-box.is-dragging {
+  border-color: #6c8c68 !important;
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(224, 238, 217, .92), transparent 72%),
+    linear-gradient(145deg, #f7faf4, #eff5ec) !important;
+  box-shadow: inset 0 0 0 4px rgba(255,255,255,.72), 0 9px 24px rgba(42, 60, 43, .08) !important;
+}
+
+#domainbridge-app .supplier-upload-box.is-dragging {
+  transform: scale(1.005);
+}
+
+#domainbridge-app .supplier-upload-box:focus-within {
+  outline: 3px solid rgba(103, 143, 99, .22);
+  outline-offset: 3px;
+}
+
+#domainbridge-app .supplier-upload-input {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  clip-path: inset(50%);
+  border: 0 !important;
+}
+
+#domainbridge-app .supplier-upload-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  margin-bottom: 3px;
+  border: 1px solid #dce7d7;
+  border-radius: 13px;
+  background: #fff;
+  color: #547451;
+  box-shadow: 0 4px 12px rgba(51, 76, 48, .07);
+}
+
+#domainbridge-app .supplier-upload-icon svg {
+  width: 25px;
+  height: 25px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+#domainbridge-app .supplier-upload-title {
+  color: #344b39;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+#domainbridge-app .supplier-upload-description {
+  color: #718071;
+  font-size: 12px;
+}
+
+#domainbridge-app .supplier-upload-browse {
+  color: #456c47;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: #b5c8af;
+  text-underline-offset: 3px;
+}
+
+#domainbridge-app .supplier-upload-formats {
+  margin-top: 5px;
+  color: #899588;
+  font-size: 10px;
+  letter-spacing: .025em;
+}
+
+#domainbridge-app .supplier-upload-status {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 9px;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border: 1px solid #e8ece5;
+  border-radius: 9px;
+  background: #fafbf9;
+  color: #687468;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+#domainbridge-app .supplier-upload-status.is-ready {
+  border-color: #dce9d7;
+  background: #f4f8f1;
+  color: #456348;
+}
+
+#domainbridge-app .supplier-upload-status-icon {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  place-items: center;
+  border-radius: 50%;
+  background: #edf1e9;
+  color: #71806f;
+}
+
+#domainbridge-app .supplier-upload-status.is-ready .supplier-upload-status-icon {
+  background: #e4efdf;
+  color: #4d784c;
+}
+
+#domainbridge-app .supplier-upload-status-icon svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+#domainbridge-app .supplier-upload-spinner {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid #cfdbca;
+  border-top-color: #547451;
+  border-radius: 50%;
+  animation: supplier-upload-spin .7s linear infinite;
+}
+
+@keyframes supplier-upload-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 560px) {
+  #domainbridge-app .workflow-configuration-grid .supplier-upload-box {
+    min-height: 190px;
+    padding: 20px 14px;
+  }
+}
