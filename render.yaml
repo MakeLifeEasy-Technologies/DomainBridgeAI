@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: domainbridgeai-dev01
+    runtime: node
+    plan: free
+    branch: dev
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /login
+    envVars:
+      - key: PUBLIC_SIGNUP_ENABLED
+        value: "false"
+      - key: USER_ROLE
+        value: user
+      - key: ADMIN_ROLE
+        value: admin
+      - key: SUPERADMIN_ROLE
+        value: super_admin
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: USER_STORE_ENCRYPTION_KEY
+        generateValue: true
+      - key: USER_EMAIL
+        sync: false
+      - key: USER_PASSWORD
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SUPERADMIN_USERNAME
+        sync: false
+      - key: SUPERADMIN_PASSWORD
+        sync: false

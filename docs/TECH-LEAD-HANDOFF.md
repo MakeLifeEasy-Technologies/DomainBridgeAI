@@ -31,6 +31,14 @@ Place the dev hostname behind Cloudflare Access and allow only invited team emai
 
 Public signup is disabled by default. Keep `PUBLIC_SIGNUP_ENABLED=false` on shared dev deployments until account registration is integrated with the planned database. The login and package pages hide or replace the signup action, direct `/register` visits redirect with an explanatory message, and the registration API independently rejects requests. Set the flag to `true` only for local registration testing.
 
+## Restricted free preview deployment
+
+The root `render.yaml` defines a Render Free Node.js service built from the `dev` branch. Connect the private repository in Render and create a Blueprint from it. Supply newly generated, preview-only `USER_EMAIL` / `USER_PASSWORD`, `ADMIN_EMAIL` / `ADMIN_PASSWORD`, and `SUPERADMIN_USERNAME` / `SUPERADMIN_PASSWORD` values; the Blueprint generates `AUTH_SECRET` and `USER_STORE_ENCRYPTION_KEY` and forces public signup off. Never reuse `.env.local` credentials or commit host credentials.
+
+Once deployed, add `DomainBridgeAi.dev01.makelifeeasy.co.in` in the Render service's custom-domain settings, apply the DNS records Render provides in Cloudflare, and protect the hostname with a Cloudflare Access application allowing only invited team email addresses. Restrict the default Render hostname too, or disable its public reachability if the platform permits.
+
+Treat this as a temporary UI preview only: Render Free services may sleep after inactivity, and local filesystem changes are lost on restarts, redeploys, and sleep. Do not enable signup or store business data. The Python workflow service is not part of this deployment, so workflow requests will be unavailable until that service is separately deployed and `PYTHON_BACKEND_URL` is configured. No DNS, Render account, or Cloudflare configuration has been changed by this repository setup.
+
 ## Local environment
 
 1. Install JavaScript dependencies with `npm install`.

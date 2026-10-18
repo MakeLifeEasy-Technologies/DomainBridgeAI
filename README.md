@@ -32,6 +32,14 @@ Protect the shared dev hostname with Cloudflare Access and allow only invited te
 
 Public self-registration is disabled by default. With `PUBLIC_SIGNUP_ENABLED=false`, the login page hides its signup link, the packages page directs users to sign in, direct visits to `/register` return to login with an explanation, and the registration API rejects requests. Keep this disabled on shared dev deployments until account storage is connected to the intended database.
 
+## Restricted free preview on Render
+
+The `render.yaml` Blueprint creates a Node.js web service from the `dev` branch on Render's Free plan. To use it, connect the private GitHub repository in Render, create a Blueprint from the repository, and provide fresh preview-only values for the User, Admin, and Super Admin credentials when prompted. The Blueprint generates `AUTH_SECRET` and `USER_STORE_ENCRYPTION_KEY` and fixes `PUBLIC_SIGNUP_ENABLED=false`; do not reuse local test credentials or put live values in Git.
+
+After the first deploy, add `DomainBridgeAi.dev01.makelifeeasy.co.in` as a custom domain in the Render service settings, configure the DNS records Render provides in Cloudflare, and add a Cloudflare Access application/policy allowing only invited team email addresses. Keep the Render-provided service hostname protected as well if it remains reachable by the team.
+
+This is only a development UI preview. Render Free services can sleep when idle and have ephemeral filesystems, so they must not be used for persistent accounts or business data. The database is not connected; signup must stay disabled. The Python workflow backend is also not included in this Blueprint, so workflow generation remains unavailable until that service is deployed and configured separately. Do not upload sensitive or production procurement data.
+
 Admin and Super Admin can review the user directory at `/admin/users`; it displays account identifiers, roles, packages, and creation dates, never passwords or password hashes. Super Admin alone can access `/super-admin`. Bootstrap accounts are environment-configured. See [role boundaries and responsibilities](./docs/ROLE-RESPONSIBILITIES.md) for the exact access rules.
 
 Account and procurement database integration is pending. Do not use this prototype for sensitive production data until the production data-handling controls have been reviewed.
