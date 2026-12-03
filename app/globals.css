@@ -1296,6 +1296,115 @@ textarea {
   white-space: pre-wrap;
 }
 
+.agent-run-trace {
+  display: grid;
+  gap: 0;
+  margin: 18px 0;
+  overflow: hidden;
+  border: 1px solid #dce7f1;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #f8fbff, #f4f8fc);
+}
+
+.agent-run-trace-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 18px;
+  color: #173451;
+  border-bottom: 1px solid #e3ebf3;
+}
+
+.agent-run-trace-heading span {
+  color: #75869a;
+  font-size: 12px;
+}
+
+.agent-run-step {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 15px 18px;
+  border-bottom: 1px solid #e8eef4;
+}
+
+.agent-run-step:last-child {
+  border-bottom: 0;
+}
+
+.agent-run-step-number {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid #c9ddf1;
+  border-radius: 50%;
+  color: #1765a3;
+  background: #eaf4ff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.agent-run-step strong {
+  color: #213b54;
+  font-size: 13px;
+}
+
+.agent-run-step p {
+  margin: 4px 0 0;
+  color: #6b7d90;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.agent-run-step-status {
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: #23734e;
+  background: #e7f7ee;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.agent-run-step-status.is-skipped {
+  color: #6b7280;
+  background: #edf0f3;
+}
+
+.agent-debug-details {
+  margin: 14px 0;
+  border: 1px solid #e0e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.agent-debug-details summary {
+  padding: 12px 14px;
+  color: #50657b;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.agent-debug-details pre {
+  margin: 0 12px 12px;
+}
+
+@media (max-width: 560px) {
+  .agent-run-step {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+
+  .agent-run-step-status {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
 .sponsored-placement {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

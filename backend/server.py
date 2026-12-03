@@ -1,238 +1,260 @@
-from typing import Any
+from __future__ import annotations
 
-import httpx
+import os
+from typing import Any, Literal, TypedDict
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from langchain_openai import ChatOpenAI
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field
 
-app = FastAPI(title="BHASHA SETU Backend", version="1.0.0")
+app = FastAPI(title="DomainBridge AI Workflow API", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:3001",
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:3001",
-        "*",
-    ],
+    allow_origins=["http://localhost:3000", "http://localhost:3001", "http://127.0.0.1:3000"],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
-def build_follow_up_decision(payload: dict[str, Any]) -> dict[str, Any]:
-    agent = payload.get("agent", {}) or {}
-    purchase_order = payload.get("purchase_order", {}) or {}
-    follow_up_policy = payload.get("follow_up_policy", {}) or {}
-    supplier_name = purchase_order.get("supplier", "Supplier")
-    status = str(purchase_order.get("status", "") or "").strip().lower()
-    priority = str(purchase_order.get("priority", "") or "").strip().lower()
-    production_impact = str(purchase_order.get("productionImpact", "") or "").strip().lower()
-    alternative_supplier = str(purchase_order.get("alternativeSupplier", "No") or "No").strip().lower()
+class FollowUpDecision(BaseModel):
+    call_happened: bool = Field(description="Whether a supplier follow-up is warranted")
+    decision: Literal["triggered", "not_triggered"]
+    reasons: list[str]
+    supplier_message: str = Field(description="A concise draft for a human to review; never claim it was sent")
 
+
+class WorkflowState(TypedDict, total=False):
+    payload: dict[str, Any]
+    validation: dict[str, Any]
+    decision: dict[str, Any]
+    specialist_notes: list[dict[str, str]]
+    generation: dict[str, Any]
+    trace: list[dict[str, str]]
+
+
+def record_step(state: WorkflowState, name: str, title: str, detail: str) -> list[dict[str, str]]:
+    return [*state.get("trace", []), {"id": name, "title": title, "detail": detail, "status": "completed"}]
+
+
+def validate_order(state: WorkflowState) -> dict[str, Any]:
+    payload = state.get("payload", {})
+    po = payload.get("purchase_order") or {}
+    required = {"PO number": "poNumber", "supplier": "supplier", "item": "item", "required delivery date": "requiredDeliveryDate"}
+    missing = [label for label, key in required.items() if not str(po.get(key, "")).strip()]
+    validation = {"valid": not missing, "missing": missing}
+    detail = "Required purchase-order details are present." if not missing else "Missing: " + ", ".join(missing)
+    return {"validation": validation, "trace": record_step(state, "validate", "Check purchase-order details", detail)}
+
+
+def stop_for_missing_inputs(state: WorkflowState) -> dict[str, Any]:
+    missing = (state.get("validation") or {}).get("missing", [])
+    detail = "Add the required details: " + ", ".join(missing)
+    return {"trace": record_step(state, "needs-input", "Pause for missing information", detail)}
+
+
+def route_after_validation(state: WorkflowState) -> str:
+    return "assess_risk" if (state.get("validation") or {}).get("valid") else "needs_input"
+
+
+def assess_risk(state: WorkflowState) -> dict[str, Any]:
+    payload = state.get("payload", {})
+    po = payload.get("purchase_order") or {}
+    policy = payload.get("follow_up_policy") or {}
+    status = str(po.get("status", "")).strip().lower()
+    priority = str(po.get("priority", "")).strip().lower()
+    impact = str(po.get("productionImpact", "")).strip().lower()
     reasons: list[str] = []
-
-    if any(keyword in status for keyword in ["awaiting acknowledgement", "pending", "not acknowledged", "awaiting"]):
-        reasons.append("The purchase order is still awaiting acknowledgement from the supplier.")
-
+    if any(term in status for term in ("awaiting acknowledgement", "pending", "not acknowledged", "awaiting")):
+        reasons.append("The purchase order is awaiting supplier acknowledgement.")
     if "delay" in status or "late" in status:
-        reasons.append("The order status indicates a delay or lateness risk.")
-
+        reasons.append("The order status indicates a delivery delay.")
     if priority in {"critical", "high"}:
-        reasons.append("The order priority is high, so supplier follow-up is urgent.")
+        reasons.append(f"The order priority is {priority}.")
+    if impact in {"high", "critical"}:
+        reasons.append(f"The production impact is {impact}.")
+    if str(po.get("alternativeSupplier", "No")).strip().lower() in {"no", "false", "none", ""}:
+        reasons.append("No alternative supplier is configured.")
+    if policy.get("escalateDeliveryDelay") and ("delay" in status or "late" in status):
+        reasons.append("The follow-up policy enables escalation for delivery delays.")
 
-    if production_impact in {"high", "critical"}:
-        reasons.append("The production impact is significant, which increases the need for immediate follow-up.")
-
-    if alternative_supplier == "no":
-        reasons.append("No alternative supplier is configured, so the current supplier needs a clear update.")
-
-    if follow_up_policy.get("escalateDeliveryDelay"):
-        reasons.append("The configured policy says delivery-delay escalation should be enabled.")
-
-    if not reasons:
-        return {
-            "call_happened": False,
-            "decision": "not_triggered",
-            "reasons": [
-                "No follow-up trigger was found from the current purchase-order inputs, so no supplier call was flagged.",
-            ],
-            "supplier_message": (
-                f"No supplier alert was required for {supplier_name}. The current purchase-order data does not show an acknowledgement gap, delivery risk, or escalation condition."
-            ),
-        }
-
-    alert_message = (
-        f"Supplier follow-up was triggered for {supplier_name} because: "
-        + " ".join(reasons)
-        + f" The agent should notify the supplier that the PO requires acknowledgement and/or delivery confirmation."
-    )
-
-    return {
-        "call_happened": True,
-        "decision": "triggered",
-        "reasons": reasons,
-        "supplier_message": alert_message,
+    result = {
+        "call_happened": bool(reasons),
+        "decision": "triggered" if reasons else "not_triggered",
+        "reasons": reasons or ["No acknowledgement gap or delivery-risk trigger was found."],
+        "supplier_message": "",
     }
+    detail = f"Follow-up recommended for {len(reasons)} risk signal(s)." if reasons else "No follow-up trigger found."
+    return {"decision": result, "trace": record_step(state, "risk", "Assess urgency and delivery risk", detail)}
+
+
+def make_model(payload: dict[str, Any]) -> ChatOpenAI | None:
+    llm = payload.get("llm") or {}
+    api_key = str(llm.get("apiKey") or os.getenv("OPENAI_API_KEY") or "").strip()
+    if not api_key:
+        return None
+    model = str(llm.get("model") or os.getenv("OPENAI_MODEL") or "gpt-4o-mini").strip()
+    base_url = str(llm.get("baseUrl") or "").strip()
+    options: dict[str, Any] = {"model": model, "api_key": api_key, "temperature": 0.2, "timeout": 30, "max_retries": 1}
+    if base_url:
+        options["base_url"] = base_url
+    return ChatOpenAI(**options)
+
+
+async def run_specialist_agents(state: WorkflowState) -> dict[str, Any]:
+    payload = state.get("payload", {})
+    configured_agents = payload.get("subagents") or []
+    model = make_model(payload)
+    notes: list[dict[str, str]] = []
+    trace = list(state.get("trace", []))
+
+    for index, agent in enumerate(configured_agents, start=1):
+        name = str(agent.get("name") or f"Specialist {index}")
+        step_status = "completed"
+        if model is None:
+            summary = "Waiting for a model API key; deterministic risk checks will be used."
+            step_status = "skipped"
+        else:
+            po = (payload.get("purchase_order") or {})
+            decision = state.get("decision") or {}
+            try:
+                response = await model.ainvoke([
+                    ("system", f"You are {name}. {agent.get('description', '')} Return a short factual analysis for a procurement follow-up workflow. Do not contact suppliers or invent missing facts."),
+                    ("human", f"Purchase order: {po}\nCurrent risk findings: {decision.get('reasons', [])}"),
+                ])
+                summary = str(response.content).strip()
+            except Exception:
+                summary = "This specialist could not reach the model; continue using the deterministic risk checks."
+                step_status = "fallback"
+        notes.append({"name": name, "analysis": summary})
+        trace = [*trace, {
+            "id": f"specialist-{index}",
+            "title": name,
+            "detail": summary if len(summary) < 240 else summary[:237] + "...",
+            "status": step_status,
+        }]
+
+    return {"specialist_notes": notes, "trace": trace}
+
+
+async def draft_follow_up(state: WorkflowState) -> dict[str, Any]:
+    payload = state.get("payload", {})
+    po = payload.get("purchase_order") or {}
+    supplier = payload.get("supplier") or {}
+    policy = payload.get("follow_up_policy") or {}
+    decision = dict(state.get("decision", {}))
+    model = make_model(payload)
+    mode = "rules"
+
+    def template_message() -> str:
+        name = str(supplier.get("contactPerson") or "there").strip()
+        supplier_name = str(po.get("supplier") or "your team").strip()
+        po_number = str(po.get("poNumber") or "the purchase order").strip()
+        if decision.get("call_happened"):
+            return (
+                f"Hello {name}, we are following up on {po_number} for {po.get('item', 'the ordered items')}. "
+                f"Could {supplier_name} please confirm acknowledgement, quantity, and the delivery date of "
+                f"{po.get('requiredDeliveryDate', 'the agreed date')}? Please share dispatch details or any delay and revised date. Thank you."
+            )
+        return f"No supplier follow-up is needed for {po_number} based on the information provided."
+
+    if model is not None:
+        try:
+            structured_model = model.with_structured_output(FollowUpDecision)
+            instructions = str((payload.get("agent") or {}).get("instructions") or "Prepare concise, professional supplier messages for human review. Never claim a message has been sent.")
+            context = {
+                "purchase_order": po,
+                "supplier_contact": supplier,
+                "follow_up_policy": policy,
+                "risk_assessment": {"triggered": decision.get("call_happened"), "reasons": decision.get("reasons", [])},
+                "specialist_agent_findings": state.get("specialist_notes", []),
+            }
+            result = await structured_model.ainvoke([
+                ("system", instructions + " Return a concise supplier message for human review. Do not send messages or claim that one has been sent."),
+                ("human", f"Prepare a supplier follow-up draft using this verified context:\n{context}"),
+            ])
+            generated = result.model_dump() if isinstance(result, BaseModel) else dict(result)
+            decision["supplier_message"] = str(generated.get("supplier_message", "")).strip() or template_message()
+            mode = "langgraph+openai"
+            detail = "Draft created by the configured language model."
+        except Exception:
+            decision["supplier_message"] = template_message()
+            mode = "template-fallback"
+            detail = "The model was unavailable, so a template draft was prepared instead."
+    else:
+        decision["supplier_message"] = template_message()
+        detail = "Draft prepared from the workflow template. Add an OpenAI key for model-written drafts."
+
+    generation = {"mode": mode, "model": str((payload.get("llm") or {}).get("model") or os.getenv("OPENAI_MODEL") or "gpt-4o-mini") if mode != "rules" else None}
+    return {
+        "decision": decision,
+        "generation": generation,
+        "trace": record_step(state, "draft", "Prepare a review-ready supplier draft", detail),
+    }
+
+
+def build_graph():
+    builder = StateGraph(WorkflowState)
+    builder.add_node("validate_order", validate_order)
+    builder.add_node("needs_input", stop_for_missing_inputs)
+    builder.add_node("assess_risk", assess_risk)
+    builder.add_node("specialist_agents", run_specialist_agents)
+    builder.add_node("draft_follow_up", draft_follow_up)
+    builder.add_edge(START, "validate_order")
+    builder.add_conditional_edges("validate_order", route_after_validation, {"assess_risk": "assess_risk", "needs_input": "needs_input"})
+    builder.add_edge("needs_input", END)
+    builder.add_edge("assess_risk", "specialist_agents")
+    builder.add_edge("specialist_agents", "draft_follow_up")
+    builder.add_edge("draft_follow_up", END)
+    return builder.compile()
+
+
+workflow = build_graph()
 
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
-    return {
-        "status": "ok",
-        "app": "Vaadanamb",
-        "message": "Backend is running inside the Vaadanamb repo.",
-    }
+    return {"status": "ok", "app": "DomainBridge AI", "workflow_engine": "LangGraph", "model_configured": bool(os.getenv("OPENAI_API_KEY"))}
 
 
 @app.post("/api/process")
 async def process(payload: dict[str, Any]) -> dict[str, Any]:
-    agent = payload.get("agent", {}) or {}
-    purchase_order = payload.get("purchase_order", {}) or {}
-    follow_up_policy = payload.get("follow_up_policy", {}) or {}
-    subagents = payload.get("subagents", []) or []
-    llm_config = payload.get("llm", {}) or {}
+    result = await workflow.ainvoke({"payload": payload, "trace": []})
+    validation = result.get("validation", {"valid": True, "missing": []})
+    if not validation["valid"]:
+        return {
+            "status": "error",
+            "message": "Add the required purchase-order details before running the agent.",
+            "missing_inputs": validation["missing"],
+            "workflow_engine": "LangGraph",
+            "graph_trace": result.get("trace", []),
+        }
 
-    provider = str(llm_config.get("provider", "OpenAI") or "OpenAI")
-    model = str(llm_config.get("model", "gpt-4o-mini") or "gpt-4o-mini")
-
-    decision = build_follow_up_decision(payload)
-
-    summary = {
+    po = payload.get("purchase_order") or {}
+    policy = payload.get("follow_up_policy") or {}
+    decision = result.get("decision", {})
+    generation = result.get("generation", {"mode": "rules", "model": None})
+    model_name = generation.get("model") or "Rules-based draft"
+    return {
         "status": "success",
-        "mode": agent.get("workflowMode", "multi-agent"),
-        "provider": provider,
-        "model": model,
-        "agent_name": agent.get("name", "Procurement Follow-up Agent"),
-        "po_number": purchase_order.get("poNumber", ""),
-        "supplier": purchase_order.get("supplier", ""),
-        "required_inputs": [
-            "PO acknowledgement",
-            "Quantity confirmation",
-            "Delivery-date confirmation",
-            "Dispatch date",
-            "Shipment/tracking details",
-            "Delay reason",
-            "Revised delivery date",
-        ],
-        "follow_up_plan": {
-            "first_reminder_after_hours": int(follow_up_policy.get("firstReminderAfterHours", 24) or 24),
-            "second_reminder_after_hours": int(follow_up_policy.get("secondReminderAfterHours", 24) or 24),
-            "maximum_reminders": int(follow_up_policy.get("maximumReminders", 3) or 3),
-            "escalate_delivery_delay": bool(follow_up_policy.get("escalateDeliveryDelay", False)),
-            "require_human_approval_for_changes": bool(follow_up_policy.get("requireHumanApprovalForChanges", False)),
-        },
-        "subagents": [
-            {
-                "name": subagent.get("name", "Subagent"),
-                "description": subagent.get("description", ""),
-            }
-            for subagent in subagents
-        ],
+        "workflow_engine": "LangGraph",
+        "agent_name": (payload.get("agent") or {}).get("name", "Procurement Follow-up Agent"),
+        "mode": "multi-agent" if (payload.get("subagents") or []) else "single-agent",
+        "model": model_name,
+        "po_number": po.get("poNumber", ""),
+        "supplier": po.get("supplier", ""),
         "decision": decision,
-        "note": "This Vaadanamb backend uses mock logic by default. Add an API key in the LLM settings to enable live generation.",
+        "follow_up_plan": {
+            "first_reminder_after_hours": int(policy.get("firstReminderAfterHours", 24) or 24),
+            "second_reminder_after_hours": int(policy.get("secondReminderAfterHours", 24) or 24),
+            "maximum_reminders": int(policy.get("maximumReminders", 3) or 3),
+            "escalate_delivery_delay": bool(policy.get("escalateDeliveryDelay", False)),
+            "require_human_approval_for_changes": bool(policy.get("requireHumanApprovalForChanges", True)),
+        },
+        "ai_generation": {"enabled": generation.get("mode") == "langgraph+openai", **generation},
+        "graph_trace": result.get("trace", []),
+        "note": "Draft only. Review the message before contacting the supplier; no message is sent by this workflow.",
     }
-
-    api_key = str(llm_config.get("apiKey", "") or "").strip()
-    base_url = str(llm_config.get("baseUrl", "https://api.openai.com/v1") or "https://api.openai.com/v1").strip()
-
-    if not api_key or not base_url:
-        return {
-            **summary,
-            "ai_generation": {
-                "enabled": False,
-                "mode": "mock",
-                "message": summary["decision"]["supplier_message"],
-            },
-        }
-
-    try:
-        chat_completion_url = (
-            base_url
-            if base_url.endswith("/chat/completions")
-            else f"{base_url.rstrip('/')}/chat/completions"
-        )
-
-        prompt = (
-            "You are a procurement follow-up assistant. Generate a professional supplier reminder message "
-            "based on the data below. Keep it concise, polite, and actionable.\n\n"
-            f"PO Number: {purchase_order.get('poNumber', '')}\n"
-            f"Supplier: {purchase_order.get('supplier', '')}\n"
-            f"Item: {purchase_order.get('item', '')}\n"
-            f"Quantity: {purchase_order.get('quantity', '')}\n"
-            f"Order Date: {purchase_order.get('orderDate', '')}\n"
-            f"Required Delivery Date: {purchase_order.get('requiredDeliveryDate', '')}\n"
-            f"Status: {purchase_order.get('status', '')}\n"
-            f"Priority: {purchase_order.get('priority', '')}\n"
-            f"Production Impact: {purchase_order.get('productionImpact', '')}\n"
-            f"Alternative Supplier: {purchase_order.get('alternativeSupplier', '')}\n"
-            f"Follow-up policy: first reminder after {follow_up_policy.get('firstReminderAfterHours', 24)} hours, "
-            f"second reminder after {follow_up_policy.get('secondReminderAfterHours', 24)} hours, "
-            f"maximum reminders {follow_up_policy.get('maximumReminders', 3)}."
-        )
-
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                chat_completion_url,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}",
-                },
-                json={
-                    "model": model,
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "You are a helpful procurement coordination assistant. Respond with a short, clear supplier follow-up message in plain text.",
-                        },
-                        {"role": "user", "content": prompt},
-                    ],
-                    "temperature": 0.7,
-                },
-            )
-
-        if response.status_code >= 400:
-            raise RuntimeError(f"LLM request failed ({response.status_code}): {response.text}")
-
-        completion_data = response.json()
-        choices = completion_data.get("choices", []) or []
-        generated_message = (
-            choices[0].get("message", {}).get("content", "No response generated.")
-            if choices
-            else "No response generated."
-        )
-
-        return {
-            **summary,
-            "ai_generation": {
-                "enabled": True,
-                "mode": "live",
-                "provider": provider,
-                "model": model,
-                "message": generated_message,
-            },
-            "decision": {
-                **summary["decision"],
-                "supplier_message": (
-                    generated_message
-                    if summary["decision"]["call_happened"]
-                    else summary["decision"]["supplier_message"]
-                ),
-            },
-            "note": "Live OpenAI-compatible LLM generation was used because an API key was provided in the LLM settings.",
-        }
-    except Exception as exc:
-        return {
-            **summary,
-            "ai_generation": {
-                "enabled": False,
-                "mode": "fallback",
-                "message": (
-                    f"Live generation failed: {exc}. Falling back to mock response."
-                    if str(exc)
-                    else "Live generation failed. Falling back to mock response."
-                ),
-            },
-            "note": "Live LLM generation failed, so the Vaadanamb backend returned mock follow-up data.",
-        }

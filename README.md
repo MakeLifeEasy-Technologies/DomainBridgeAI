@@ -24,6 +24,21 @@ npm run dev
 
 Open `http://localhost:3000`. The package page is at `/packages`.
 
+## LangGraph workflow backend
+
+The purchase-order workflow runs as a Python FastAPI service backed by a LangGraph graph. It validates required PO fields, assesses urgency using the configured policy, and produces a review-ready supplier message. Without a model key, the graph uses a clearly labeled template draft. To enable model-written drafts, enter an OpenAI API key in the local agent settings, or set `OPENAI_API_KEY` in the backend process environment. The key is used only for that backend request and is not stored by the app.
+
+Start the backend in a second terminal:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
+uvicorn backend.server:app --reload --port 8000
+```
+
+Run the workflow from the workspace and inspect the LangGraph step trace shown with the result. The agent prepares drafts only; it does not contact suppliers or change purchase orders.
+
 ## Accounts and access
 
 The dev deployment can provide a single User login with `USER_EMAIL`, `USER_PASSWORD`, and `USER_ROLE=user`. Set these only in the dev host's server-side environment/secret settings, use a unique development password, and share it privately with the intended tester. Do not commit credential values. Additional independent named User accounts need a database-backed identity implementation.

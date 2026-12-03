@@ -25,22 +25,6 @@ const initialState = {
     region: "India",
     workflowMode: "multi-agent",
     instructions: "You are a procurement follow-up assistant. Review purchase-order status, supplier context, delivery risk, and configured follow-up policy. Prepare concise, professional supplier messages for human review. Never claim a message has been sent.",
-    tools: [
-      {
-        id: 1,
-        name: "python_hello",
-        type: "python",
-        code: "print('Supplier follow-up workflow is ready.')",
-        premium_only: false,
-      },
-      {
-        id: 2,
-        name: "python_premium_summary",
-        type: "python",
-        code: "print('Supplier operations summary generated.')",
-        premium_only: true,
-      },
-    ],
   },
   purchaseOrder: {
     poNumber: "PO-10245",
@@ -124,6 +108,13 @@ const modelOptionsByProvider: Record<string, readonly string[]> = {
   Custom: ["Custom model (subscription required)"],
 };
 
+const agentFlowSteps = [
+  { id: 1, title: "Validate purchase order", description: "Check the PO number, supplier, item, and required delivery date." },
+  { id: 2, title: "Assess delivery risk", description: "Check acknowledgement, delay, priority, production impact, and escalation rules." },
+  { id: 3, title: "Run specialist agents", description: "Use configured PO and delivery specialists to add context when a model is connected." },
+  { id: 4, title: "Draft for human review", description: "Prepare a supplier message. The workflow never sends it automatically." },
+];
+
 function getUserFacingResult(serializedResult: string): string {
   try {
     const result: unknown = JSON.parse(serializedResult);
@@ -135,7 +126,7 @@ function getUserFacingResult(serializedResult: string): string {
       status?: unknown;
       message?: unknown;
       decision?: { supplier_message?: unknown };
-      ai_generation?: { mode?: unknown; message?: unknown };
+      ai_generation?: { mode?: unknown; model?: unknown };
       generated_response?: { summary?: unknown };
       note?: unknown;
     };
@@ -145,15 +136,47 @@ function getUserFacingResult(serializedResult: string): string {
     }
 
     const message = response.decision?.supplier_message
-      ?? response.ai_generation?.message
       ?? response.generated_response?.summary;
     const detail = typeof message === "string" ? message : "No follow-up draft was returned.";
-    const mode = response.ai_generation?.mode === "live" ? "Live model" : "Prototype response";
+    const mode = response.ai_generation?.mode === "langgraph+openai"
+      ? `LangGraph agent · ${typeof response.ai_generation.model === "string" ? response.ai_generation.model : "configured model"}`
+      : response.ai_generation?.mode === "template-fallback"
+        ? "LangGraph workflow · template fallback"
+        : "LangGraph workflow · template draft";
     const note = typeof response.note === "string" ? response.note : "Review this draft before contacting a supplier.";
 
     return `${detail}\n\n${mode} · ${note}`;
   } catch {
     return "The workflow returned an unreadable response. Please try again.";
+  }
+}
+
+function GraphRunTrace({ serializedResult }: { serializedResult: string }) {
+  try {
+    const parsed = JSON.parse(serializedResult) as {
+      graph_trace?: { id: string; title: string; detail: string; status: string }[];
+      workflow_engine?: string;
+    };
+    if (!parsed.graph_trace?.length) return null;
+    return (
+      <div className="agent-run-trace" aria-label="LangGraph run steps">
+        <div className="agent-run-trace-heading">
+          <strong>{parsed.workflow_engine || "Agent"} run</strong>
+          <span>What the agent did</span>
+        </div>
+        {parsed.graph_trace.map((step, index) => (
+          <article className="agent-run-step" key={step.id}>
+            <span className="agent-run-step-number">{index + 1}</span>
+            <div><strong>{step.title}</strong><p>{step.detail}</p></div>
+            <span className={`agent-run-step-status${step.status === "skipped" ? " is-skipped" : ""}`}>
+              {step.status === "skipped" ? "No key" : step.status === "fallback" ? "Fallback" : "Done"}
+            </span>
+          </article>
+        ))}
+      </div>
+    );
+  } catch {
+    return null;
   }
 }
 
@@ -170,13 +193,7 @@ export default function Home() {
   const [isReadingUpload, setIsReadingUpload] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<"free" | "premium">("free");
   const [selectedDomain, setSelectedDomain] = useState<(typeof domainModels)[number]["id"]>("automobile");
-  const [isFlowEditorOpen, setIsFlowEditorOpen] = useState(false);
   const [isFreeInfoModalOpen, setIsFreeInfoModalOpen] = useState(false);
-  const [agentFlowSteps, setAgentFlowSteps] = useState([
-    { id: 1, title: "Capture context", description: "Load purchase order, supplier, and delivery data." },
-    { id: 2, title: "Prepare supplier follow-up", description: "Draft clear, professional supplier reminders for human review." },
-    { id: 3, title: "Escalate risk", description: "Flag delays and request approval when a critical issue is detected." },
-  ]);
 
   useEffect(() => {
     fetch("/api/auth/session")
@@ -240,56 +257,12 @@ export default function Home() {
     [form.purchaseOrder.supplier],
   );
 
-  const visibleTools = useMemo(
-    () => selectedPlan === "premium"
-      ? form.agent.tools
-      : form.agent.tools.filter((tool) => !tool.premium_only),
-    [selectedPlan, form.agent.tools],
-  );
-
   const updateAgent = <K extends keyof typeof form.agent>(key: K, value: (typeof form.agent)[K]) => {
     setForm((prev) => ({ ...prev, agent: { ...prev.agent, [key]: value } }));
   };
 
   const updateAgentInstructions = (instructions: string) => {
     setForm((prev) => ({ ...prev, agent: { ...prev.agent, instructions } }));
-  };
-
-  const updateAgentTool = (id: number, field: "name" | "type" | "code" | "premium_only", value: string | boolean) => {
-    setForm((prev) => ({
-      ...prev,
-      agent: {
-        ...prev.agent,
-        tools: prev.agent.tools.map((tool) =>
-          tool.id === id ? { ...tool, [field]: value } : tool,
-        ),
-      },
-    }));
-  };
-
-  const addAgentTool = () => {
-    setForm((prev) => ({
-      ...prev,
-      agent: {
-        ...prev.agent,
-        tools: [
-          ...prev.agent.tools,
-          {
-            id: Date.now(),
-            name: "new_tool",
-            type: "python",
-            code: "print('New demo tool')",
-            premium_only: false,
-          },
-        ],
-      },
-    }));
-  };
-
-  const updateFlowStep = (id: number, field: "title" | "description", value: string) => {
-    setAgentFlowSteps((prev) => prev.map((step) =>
-      step.id === id ? { ...step, [field]: value } : step,
-    ));
   };
 
   const updatePurchaseOrder = <K extends keyof typeof form.purchaseOrder>(key: K, value: (typeof form.purchaseOrder)[K]) => {
@@ -729,55 +702,22 @@ export default function Home() {
                 <div style={styles.flowHeader}>
                   <div>
                     <p style={styles.subtleEyebrow}>Flow orchestration</p>
-                    <h3 style={styles.subCardTitle}>Agent flow</h3>
+                    <h3 style={styles.subCardTitle}>LangGraph workflow</h3>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setIsFlowEditorOpen((prev) => !prev)}
-                    style={styles.secondaryButtonSmall}
-                  >
-                    {isFlowEditorOpen ? "Done editing" : "Edit flow"}
-                  </button>
                 </div>
 
-                {isFlowEditorOpen ? (
-                  <div style={styles.flowEditorList}>
-                    {agentFlowSteps.map((step) => (
-                      <div key={step.id} style={styles.flowEditorItem}>
-                        <div style={styles.flowEditorHeader}>
-                          <span style={styles.flowStepBadge}>Step {step.id}</span>
-                        </div>
-                        <Field label="Step title">
-                          <input
-                            value={step.title}
-                            onChange={(e) => updateFlowStep(step.id, "title", e.target.value)}
-                            style={styles.input}
-                          />
-                        </Field>
-                        <Field label="Step description">
-                          <textarea
-                            value={step.description}
-                            onChange={(e) => updateFlowStep(step.id, "description", e.target.value)}
-                            style={{ ...styles.input, minHeight: 84, resize: "vertical" }}
-                          />
-                        </Field>
+                <div className="flowList" style={styles.flowList}>
+                  {agentFlowSteps.map((step) => (
+                    <div key={step.id} style={styles.flowItem}>
+                      <div style={styles.flowItemTop}>
+                        <span style={styles.flowStepBadge}>Step {step.id}</span>
+                        <span style={styles.flowStepTitle}>{step.title}</span>
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div style={styles.flowList}>
-                    {agentFlowSteps.map((step) => (
-                      <div key={step.id} style={styles.flowItem}>
-                        <div style={styles.flowItemTop}>
-                          <span style={styles.flowStepBadge}>Step {step.id}</span>
-                          <span style={styles.flowStepTitle}>{step.title}</span>
-                        </div>
-                        <p style={styles.flowStepText}>{step.description}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                      <p style={styles.flowStepText}>{step.description}</p>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -796,35 +736,6 @@ export default function Home() {
                     onChange={(e) => updateAgentInstructions(e.target.value)}
                     style={{ ...styles.input, minHeight: 120, resize: "vertical" }}
                   />
-                </div>
-              </div>
-            )}
-
-            {selectedPlan === "premium" && (
-              <div className="agent-detail-panel" style={styles.agentDetailsPanel}>
-                <div style={styles.flowHeader}>
-                  <div>
-                    <p style={styles.subtleEyebrow}>Available tools</p>
-                    <h3 style={styles.subCardTitle}>Configured tools</h3>
-                  </div>
-                </div>
-
-                <div style={styles.flowList}>
-                  {form.agent.tools.map((tool) => (
-                    <div key={tool.id} style={styles.flowItem}>
-                      <div style={styles.flowItemTop}>
-                        <span style={styles.flowStepBadge}>{tool.premium_only ? "Premium" : "Basic"}</span>
-                        <span style={styles.flowStepTitle}>{tool.name}</span>
-                      </div>
-                      <p style={styles.flowStepText}>{tool.code}</p>
-                    </div>
-                  ))}
-
-                  <div style={styles.infoBox}>
-                    <p style={styles.infoText}>
-                      Custom tools require the Ultra subscription.
-                    </p>
-                  </div>
                 </div>
               </div>
             )}
@@ -889,23 +800,6 @@ export default function Home() {
                       </div>
                     </div>
 
-                    <div style={styles.modalSection}>
-                      <h4 style={styles.modalSectionTitle}>Available tools</h4>
-                      <div style={styles.flowList}>
-                        {visibleTools.map((tool) => (
-                          <div key={tool.id} style={styles.flowItem}>
-                            <div style={styles.flowItemTop}>
-                              <span style={styles.flowStepBadge}>{tool.type}</span>
-                              <span style={styles.flowStepTitle}>{tool.name}</span>
-                            </div>
-                            <p style={styles.flowStepText}>{tool.code}</p>
-                          </div>
-                        ))}
-                      </div>
-                      <div style={styles.infoBox}>
-                        <p style={styles.infoText}>Custom tools require the Ultra subscription.</p>
-                      </div>
-                    </div>
                   </div>
                 </div>
               </div>
@@ -947,10 +841,10 @@ export default function Home() {
               <div className="helper-text-box" style={styles.helperTextBox}>
                 <span className="helper-text" style={styles.helperText}>
                   {selectedPlan === "premium"
-                    ? "Premium mock account enables advanced agent controls, custom provider setup, and premium workflow options."
+                    ? "Configure the model used by the LangGraph supplier follow-up workflow."
                     : form.llm.provider === "Custom"
                       ? "Custom model with API key support is available only on the subscribed plan."
-                      : "Free demo uses mock supplier follow-up logic."}
+                      : "The LangGraph workflow can prepare template drafts without a model key."}
                 </span>
               </div>
               <Field label="LLM Key">
@@ -1174,12 +1068,19 @@ export default function Home() {
             </button>
           </div>
 
-          <pre style={styles.code}>{JSON.stringify(payload, null, 2)}</pre>
+          <details className="agent-debug-details">
+            <summary>Show request details</summary>
+            <pre style={styles.code}>{JSON.stringify(payload, null, 2)}</pre>
+          </details>
 
           {result && (
             <div style={styles.resultContainer}>
               <h3 style={styles.cardTitle}>Processing result</h3>
-              <pre style={styles.resultCode}>{result}</pre>
+              <GraphRunTrace serializedResult={result} />
+              <details className="agent-debug-details">
+                <summary>Show technical response</summary>
+                <pre style={styles.resultCode}>{result}</pre>
+              </details>
             </div>
           )}
         </section> : (
@@ -1188,12 +1089,12 @@ export default function Home() {
               <p className="user-results-eyebrow">YOUR WORKFLOW</p>
               <h2>Follow-up preparation</h2>
               <p>Review the purchase-order context above, then preview a draft. This prototype does not send supplier messages.</p>
-              <p className="user-prototype-warning">Until the model endpoint is connected, previews are produced by the prototype workflow, not the domain models.</p>
+              <p className="user-prototype-warning">A LangGraph workflow validates the order, assesses delivery risk, and prepares a draft. Add a model API key in agent settings for an AI-written message. Nothing is sent automatically.</p>
             </div>
             <button onClick={handleRunAgent} style={styles.primaryButton} disabled={isProcessing}>
               {isProcessing ? "Preparing..." : "Preview follow-up"}
             </button>
-            {result && <pre className="user-result-output">{getUserFacingResult(result)}</pre>}
+            {result && <><GraphRunTrace serializedResult={result} /><pre className="user-result-output">{getUserFacingResult(result)}</pre></>}
           </section>
         )}
 

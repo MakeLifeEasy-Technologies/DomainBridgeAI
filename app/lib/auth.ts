@@ -59,6 +59,17 @@ export async function verifySessionToken(
   token: string | undefined,
   secret: string | undefined,
 ): Promise<Session | null> {
+  // Local page development only. This bypass is deliberately unavailable in
+  // production even if the environment flag is accidentally enabled there.
+  if (process.env.NODE_ENV === "development" && process.env.DEV_AUTH_BYPASS === "true") {
+    return {
+      email: "local-developer@localhost",
+      role: "super_admin",
+      package: "free",
+      expiresAt: Date.now() + SESSION_DURATION_SECONDS * 1000,
+    };
+  }
+
   if (!token || !secret || secret.length < 32) {
     return null;
   }
