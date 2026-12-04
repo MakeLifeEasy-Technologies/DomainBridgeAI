@@ -38,8 +38,5 @@
 		"ADMIN_ROLE": "admin",
 		"USER_ROLE": "user",
 		"PUBLIC_SIGNUP_ENABLED": "true"
-	},
-	"secrets": {
-		"required": ["AUTH_SECRET", "RESEND_API_KEY"]
 	}
 }
