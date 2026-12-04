@@ -1,6 +1,6 @@
 # DomainBridge AI
 
-DomainBridge AI is a MakeLifeEasy procurement-workspace prototype. It provides role-based sign-in, environment-provisioned development access, editable workflow agents, and a purchase-order/supplier workflow interface. Public self-registration is disabled by default. Cloudflare deployments store registered accounts in D1; local development keeps using the encrypted file store. The app is not connected to a production procurement database or the team's deployed domain-model endpoint.
+DomainBridge AI is a MakeLifeEasy procurement-workspace prototype. It provides role-based sign-in, environment-provisioned development access, editable workflow agents, and a purchase-order/supplier workflow interface. Public self-registration is enabled on the Cloudflare deployment at the owner's request. Cloudflare stores registered accounts in D1; local development keeps using the encrypted file store. The app is not connected to a production procurement database or the team's deployed domain-model endpoint.
 
 ## Run locally
 
@@ -42,7 +42,7 @@ The dev deployment can provide a bootstrap User login with `USER_EMAIL`, `USER_P
 
 Protect the shared dev hostname with Cloudflare Access and allow only invited team email addresses; this is an additional gate, not a replacement for app sign-in.
 
-Public self-registration is disabled by default. With `PUBLIC_SIGNUP_ENABLED=false`, the login page hides its signup link, the packages page directs users to sign in, direct visits to `/register` return to login with an explanation, and the registration API rejects requests. For Cloudflare, leave signup disabled until the D1 migration has been applied and an administrator chooses to enable it.
+With `PUBLIC_SIGNUP_ENABLED=false`, the login page hides its signup link, the packages page directs users to sign in, direct visits to `/register` return to login with an explanation, and the registration API rejects requests. Cloudflare D1 has been migrated and public registration is enabled in `wrangler.jsonc` at the owner's request; turn it off there and redeploy to restrict account creation.
 
 ## Cloudflare Workers deployment
 
@@ -53,7 +53,7 @@ The Next.js app is deployed with OpenNext and Wrangler. The workflow runs in the
 3. Build and preview locally with `npm run preview`.
 4. Deploy the app with `npm run deploy`. Wrangler provisions the configured D1 database on first deployment; apply its initial schema with `npm exec -- wrangler d1 migrations apply domainbridge-users --remote`.
 5. Add authentication credentials as Worker secrets using `npm exec -- wrangler secret put AUTH_SECRET`, then repeat for `SUPERADMIN_USERNAME`, `SUPERADMIN_PASSWORD`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. Wrangler prompts for each value; do not put values in command arguments or commit them. Required role names (`SUPERADMIN_ROLE`, `ADMIN_ROLE`, `USER_ROLE`) are already set in `wrangler.jsonc`. Optional bootstrap accounts use `USER_EMAIL` / `USER_PASSWORD` and `PACKAGE1_USERNAME` / `PACKAGE1_PASSWORD`.
-6. Keep `PUBLIC_SIGNUP_ENABLED=false` unless the owner explicitly wants public registration. To enable it, update the value in `wrangler.jsonc` only after the remote D1 migration succeeds, then redeploy.
+6. Public signup is enabled in `wrangler.jsonc` at the owner's request. Set `PUBLIC_SIGNUP_ENABLED=false` and redeploy if registration should be restricted.
 
 The deployment uses the requested custom hostname, `domainbridge.makelifeeasy.co.in`; the `workers.dev` hostname is disabled. Wrangler creates the DNS record and certificate when deploying the custom domain, provided `makelifeeasy.co.in` is an active zone in the authenticated account and no conflicting DNS record exists. No Cloudflare Access policy is configured. For a shared workspace, add an Access policy at the hostname in addition to the application's login. The OpenNext build currently reports Node.js middleware support as experimental; verify sign-in, authorization, registration, and logout on the deployed site before using it as a shared workspace.
 

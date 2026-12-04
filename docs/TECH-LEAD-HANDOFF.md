@@ -5,7 +5,7 @@ This handoff describes how to enter the current workspace and continue technical
 ## Sign-in
 
 - **Packages and access overview:** `/packages`
-- **Free account creation:** `/register` only when `PUBLIC_SIGNUP_ENABLED=true`; disabled by default.
+- **Free account creation:** `/register`; enabled on the Cloudflare deployment at the owner's request.
 - **Free sign-in:** `/login?package=free`
 - **Package 1 sign-in:** `/login?package=package1`
 - **Workspace:** `/`
@@ -29,7 +29,7 @@ For a restricted dev preview, provision one User account with `USER_EMAIL`, `USE
 
 Place the dev hostname behind Cloudflare Access and allow only invited team email addresses. Keep application sign-in enabled as a separate layer.
 
-Public signup is disabled by default. Cloudflare deployments support registered Free accounts in D1 after the migration is applied; keep `PUBLIC_SIGNUP_ENABLED=false` until the owner deliberately enables registration. Local development continues to use the encrypted file store. The login and package pages hide or replace signup, direct `/register` visits redirect with an explanation, and the registration API independently rejects requests while the flag is false. Existing local account records are not automatically migrated to Cloudflare.
+Public signup is enabled on the Cloudflare deployment at the owner's request, and new Free accounts are stored in D1. Set `PUBLIC_SIGNUP_ENABLED=false` in `wrangler.jsonc` and redeploy to restrict registration. Local development continues to use the encrypted file store. The login and package pages hide or replace signup, direct `/register` visits redirect with an explanation, and the registration API independently rejects requests while the flag is false. Existing local account records are not automatically migrated to Cloudflare.
 
 ## Cloudflare Workers deployment
 
@@ -42,7 +42,7 @@ After confirming the intended Cloudflare account and Worker name:
 3. Check `npm run preview`, then run `npm run deploy`. The configured production hostname is `domainbridge.makelifeeasy.co.in`; `workers.dev` is disabled. Wrangler requires `makelifeeasy.co.in` to be an active zone in the authenticated account and will create the custom-domain DNS record and certificate during deployment. Do not deploy if the zone is not in the intended account or if the hostname has a conflicting DNS record.
 4. Apply the account schema with `npm exec -- wrangler d1 migrations apply domainbridge-users --remote`.
 5. Configure `AUTH_SECRET`, `SUPERADMIN_USERNAME`, `SUPERADMIN_PASSWORD`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` using `npm exec -- wrangler secret put SECRET_NAME` once per secret. Wrangler prompts for each value; do not pass secret values as arguments or reuse credentials from `.env.local`. The required `SUPERADMIN_ROLE`, `ADMIN_ROLE`, and `USER_ROLE` values are set in `wrangler.jsonc`.
-6. Keep `PUBLIC_SIGNUP_ENABLED=false` unless the owner explicitly approves public registration. Enable it only after confirming the remote D1 migration succeeded.
+6. `PUBLIC_SIGNUP_ENABLED=true` is enabled in `wrangler.jsonc` at the owner's request; the remote D1 migration has succeeded. Set it to `false` and redeploy to disable registration.
 
 The configuration targets the authenticated Cloudflare account, the new Worker `domainbridge-ai`, the new D1 database `domainbridge-users`, and custom domain `domainbridge.makelifeeasy.co.in`. Public DNS currently delegates `makelifeeasy.co.in` to Cloudflare and has no record for the requested subdomain; verify that this is the intended Cloudflare account and zone before deployment. Do not deploy if the zone is not in this account or if a conflicting hostname record exists. The OpenNext build reports Node.js proxy middleware support as experimental; verify sign-in, authorization, registration, and logout on the deployed site. No Cloudflare resource or DNS changes are made until a deployment command is run.
 
