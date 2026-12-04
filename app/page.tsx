@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import AuthControls from "./auth-controls";
 import type { UserRole } from "./lib/auth";
+import { getApiErrorMessage } from "./lib/api-error";
 
 type SponsoredPlacement = {
   label: string;
@@ -434,12 +435,12 @@ export default function Home() {
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json();
+      const data: unknown = await response.json();
       if (!response.ok) {
-        const errorMessage = typeof data.error === "string"
-          ? data.error
-          : `Workflow service responded with status ${response.status}.`;
-        throw new Error(errorMessage);
+        throw new Error(getApiErrorMessage(
+          data,
+          `Workflow service responded with status ${response.status}.`,
+        ));
       }
 
       setResult(JSON.stringify(data, null, 2));

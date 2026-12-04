@@ -3,8 +3,9 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE, verifySessionToken } from "@/app/lib/auth";
 
 export async function GET() {
+  const cookieStore = await cookies();
   const session = await verifySessionToken(
-    cookies().get(SESSION_COOKIE)?.value,
+    cookieStore.get(SESSION_COOKIE)?.value,
     process.env.AUTH_SECRET,
   );
 

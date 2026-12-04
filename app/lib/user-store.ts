@@ -1,6 +1,7 @@
 import { randomBytes, scrypt, timingSafeEqual, createCipheriv, createDecipheriv } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { UserRole } from "./auth";
 
 type StoredUser = {
@@ -28,8 +29,39 @@ type EncryptedUserFile = {
   ciphertext: string;
 };
 
+type D1StoredUser = {
+  id: string;
+  email: string;
+  role: "user";
+  package: "free";
+  password_salt: string;
+  password_hash: string;
+  created_at: string;
+};
+
 const PASSWORD_HASH_BYTES = 64;
 let writeQueue: Promise<void> = Promise.resolve();
+
+async function getCloudflareDatabase() {
+  if (process.env.CLOUDFLARE_WORKER !== "true") {
+    return null;
+  }
+
+  const { env } = await getCloudflareContext({ async: true });
+  return env.USER_DB;
+}
+
+function mapD1User(user: D1StoredUser): StoredUser {
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    package: user.package,
+    passwordSalt: user.password_salt,
+    passwordHash: user.password_hash,
+    createdAt: user.created_at,
+  };
+}
 
 export class DuplicateUserError extends Error {
   constructor() {
@@ -53,7 +85,11 @@ function getEncryptionKey(): Buffer {
 }
 
 function getStorePath(): string {
-  return path.resolve(process.cwd(), process.env.USER_STORE_PATH?.trim() || "data/users.enc");
+  return path.resolve(
+    /* turbopackIgnore: true */
+    process.cwd(),
+    process.env.USER_STORE_PATH?.trim() || "data/users.enc",
+  );
 }
 
 function derivePasswordHash(password: string, salt: string): Promise<Buffer> {
@@ -225,20 +261,42 @@ async function withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 export async function createFreeUser(email: string, password: string): Promise<void> {
+  const database = await getCloudflareDatabase();
+  const passwordSalt = randomBytes(16).toString("base64url");
+  const passwordHash = (await derivePasswordHash(password, passwordSalt)).toString("base64url");
+
+  if (database) {
+    const result = await database.prepare(
+      `INSERT INTO users (id, email, role, package, password_salt, password_hash, created_at)
+       VALUES (?, ?, 'user', 'free', ?, ?, ?)
+       ON CONFLICT(email) DO NOTHING`,
+    ).bind(
+      randomBytes(16).toString("hex"),
+      email,
+      passwordSalt,
+      passwordHash,
+      new Date().toISOString(),
+    ).run();
+
+    if (result.meta.changes === 0) {
+      throw new DuplicateUserError();
+    }
+    return;
+  }
+
   return withWriteLock(async () => {
     const users = await readUsers();
     if (users.some((user) => user.email === email)) {
       throw new DuplicateUserError();
     }
 
-    const passwordSalt = randomBytes(16).toString("base64url");
     const user: StoredUser = {
       id: randomBytes(16).toString("hex"),
       email,
       role: "user",
       package: "free",
       passwordSalt,
-      passwordHash: (await derivePasswordHash(password, passwordSalt)).toString("base64url"),
+      passwordHash,
       createdAt: new Date().toISOString(),
     };
     await writeUsers([...users, user]);
@@ -246,7 +304,16 @@ export async function createFreeUser(email: string, password: string): Promise<v
 }
 
 export async function authenticateFreeUser(email: string, password: string): Promise<StoredUser | null> {
-  const user = (await readUsers()).find((candidate) => candidate.email === email);
+  const database = await getCloudflareDatabase();
+  const storedUser = database
+    ? await database.prepare(
+      `SELECT id, email, role, package, password_salt, password_hash, created_at
+       FROM users WHERE email = ? LIMIT 1`,
+    ).bind(email).first<D1StoredUser>()
+    : null;
+  const user = database
+    ? storedUser ? mapD1User(storedUser) : null
+    : (await readUsers()).find((candidate) => candidate.email === email) ?? null;
   if (!user) {
     return null;
   }
@@ -259,7 +326,24 @@ export async function authenticateFreeUser(email: string, password: string): Pro
 }
 
 export async function listRegisteredUsers(): Promise<UserDirectoryEntry[]> {
-  return (await readUsers())
+  const database = await getCloudflareDatabase();
+  const users = database
+    ? (await database.prepare(
+      "SELECT email, role, package, created_at FROM users ORDER BY created_at DESC",
+    ).all<Pick<D1StoredUser, "email" | "role" | "package" | "created_at">>()).results.map((user) => ({
+      email: user.email,
+      role: user.role,
+      package: user.package,
+      createdAt: user.created_at,
+    }))
+    : (await readUsers()).map(({ email, role, package: userPackage, createdAt }) => ({
+      email,
+      role,
+      package: userPackage,
+      createdAt,
+    }));
+
+  return users
     .map(({ email, role, package: userPackage, createdAt }) => ({
       email,
       role,

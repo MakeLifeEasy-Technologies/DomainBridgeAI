@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, verifySessionToken } from "@/app/lib/auth";
+import { runCloudflareWorkflow } from "@/app/lib/cloudflare-workflow";
 
 const backendUrl =
   process.env.PYTHON_BACKEND_URL ||
@@ -14,8 +15,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 export async function POST(request: Request) {
+  const cookieStore = await cookies();
   const session = await verifySessionToken(
-    cookies().get(SESSION_COOKIE)?.value,
+    cookieStore.get(SESSION_COOKIE)?.value,
     process.env.AUTH_SECRET,
   );
 
@@ -67,13 +69,18 @@ export async function POST(request: Request) {
   }
 
   try {
-    const response = await fetch(backendUrl, {
+    if (process.env.CLOUDFLARE_WORKER === "true") {
+      return NextResponse.json(await runCloudflareWorkflow(payload));
+    }
+
+    const requestInit: RequestInit = {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
-    });
+    };
+    const response = await fetch(backendUrl, requestInit);
 
     const data = await response.json();
 
@@ -81,9 +88,9 @@ export async function POST(request: Request) {
       status: response.ok ? 200 : response.status,
     });
   } catch (error) {
-    console.error("The workflow service request failed.", error);
+    console.error("The workflow could not be completed.", error);
     return NextResponse.json(
-      { status: "error", error: "The workflow service is unavailable. No supplier message was generated or sent." },
+      { status: "error", error: "The workflow could not be completed. No supplier message was generated or sent." },
       { status: 503 },
     );
   }

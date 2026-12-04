@@ -1,8 +1,12 @@
 node_modules
 .next
+.open-next
+.wrangler
 out
 coverage
 .vercel
+.dev.vars
+cloudflare-env.d.ts
 __pycache__/
 .venv/
 venv/

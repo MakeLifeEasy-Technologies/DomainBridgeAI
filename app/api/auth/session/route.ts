@@ -29,8 +29,9 @@ function getSponsoredPlacement() {
 }
 
 export async function GET() {
+  const cookieStore = await cookies();
   const session = await verifySessionToken(
-    cookies().get(SESSION_COOKIE)?.value,
+    cookieStore.get(SESSION_COOKIE)?.value,
     process.env.AUTH_SECRET,
   );
 

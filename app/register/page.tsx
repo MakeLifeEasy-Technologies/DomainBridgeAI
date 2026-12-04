@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { getApiErrorMessage } from "@/app/lib/api-error";
 
 export default function RegisterPage() {
   const [email, setEmail] = useState("");
@@ -25,10 +26,10 @@ export default function RegisterPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const data = await response.json();
+      const data: unknown = await response.json();
 
       if (!response.ok) {
-        setError(typeof data.error === "string" ? data.error : "Unable to create your account.");
+        setError(getApiErrorMessage(data, "Unable to create your account."));
         return;
       }
 

@@ -10,7 +10,7 @@ DomainBridge AI is a procurement-workspace prototype intended to help a team bri
 2. Open `/login?package=free` and sign in with the provided email and password.
 3. Use **Sign out** when finished, especially on a shared device.
 
-Public account registration is currently disabled while database integration is pending. If sign-in is unavailable, contact the administrator; do not send passwords in support messages.
+Public account registration is disabled by default. The administrator may enable it after the Cloudflare D1 account database is prepared. Local development uses a separate encrypted file store. If sign-in is unavailable, contact the administrator; do not send passwords in support messages.
 
 ## Use the procurement workspace
 
@@ -24,7 +24,7 @@ Public account registration is currently disabled while database integration is 
 
 Automobile, FinTech, HealthTech, EdTech, and HRTech appear as domain catalog choices. The team's model deployment has not yet been connected and confirmed end-to-end in this application. The app cannot currently verify results against procurement-team inputs using those hosted models. Do not use prototype output as validated operational advice or as a substitute for source-system checks.
 
-The workspace can show sample/demo data and prototype responses. It is not currently connected to a live procurement database, and saved business records, payment collection, or ad-network services are not established by this guide. Do not upload confidential, personal, financial, health, or otherwise sensitive production data until the operator confirms the deployment's data-handling controls.
+The workspace can show sample/demo data and prototype responses. Cloudflare D1 stores registered account details, but the app is not connected to a live procurement database; purchase-order and supplier records are not durably stored by this workflow. Payment collection and ad-network services are also not connected. Do not upload confidential, personal, financial, health, or otherwise sensitive production data until the operator confirms the deployment's data-handling controls.
 
 ## Packages
 

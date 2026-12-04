@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { getApiErrorMessage } from "@/app/lib/api-error";
 
 type LoginFormProps = {
   publicSignupEnabled: boolean;
@@ -31,10 +32,10 @@ export default function LoginForm({ publicSignupEnabled }: LoginFormProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, package: isPackage1 ? "package1" : "free" }),
       });
-      const data = await response.json();
+      const data: unknown = await response.json();
 
       if (!response.ok) {
-        setError(typeof data.error === "string" ? data.error : "Unable to sign in. Please try again.");
+        setError(getApiErrorMessage(data, "Unable to sign in. Please try again."));
         return;
       }
 

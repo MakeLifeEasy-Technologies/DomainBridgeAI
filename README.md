@@ -1,6 +1,6 @@
 # DomainBridge AI
 
-DomainBridge AI is a MakeLifeEasy procurement-workspace prototype. It provides role-based sign-in, environment-provisioned development access, a Package 1 promotion, and a purchase-order/supplier workflow interface. Public self-registration is disabled by default until persistent database storage is connected. The app is not connected to a production procurement database or the team's deployed domain-model endpoint.
+DomainBridge AI is a MakeLifeEasy procurement-workspace prototype. It provides role-based sign-in, environment-provisioned development access, editable workflow agents, and a purchase-order/supplier workflow interface. Public self-registration is disabled by default. Cloudflare deployments store registered accounts in D1; local development keeps using the encrypted file store. The app is not connected to a production procurement database or the team's deployed domain-model endpoint.
 
 ## Run locally
 
@@ -16,7 +16,15 @@ Configure the private `.env.local` before starting the app:
 - Keep `PUBLIC_SIGNUP_ENABLED=false` until registration is backed by the intended database. Set it to `true` only in a local environment when explicitly testing registration.
 - Configure all authentication secrets privately in `.env.local`; never commit live credentials.
 
-Start the Next.js application:
+Install the Python workflow dependencies and start the local API:
+
+```bash
+cd backend
+uv sync
+uv run uvicorn server:app --reload --port 8000
+```
+
+In a second terminal, start the Next.js application:
 
 ```bash
 npm run dev
@@ -26,26 +34,28 @@ Open `http://localhost:3000`. The package page is at `/packages`.
 
 ## LangGraph workflow backend
 
-The purchase-order workflow runs as a Python FastAPI service backed by a LangGraph graph. It validates required PO fields, assesses urgency using the configured policy, and produces a review-ready supplier message. Without a model key, the graph uses a clearly labeled template draft. To enable model-written drafts, enter an OpenAI API key in the local agent settings, or set `OPENAI_API_KEY` in the backend process environment. The key is used only for that backend request and is not stored by the app.
-
-Start the backend in a second terminal:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r backend/requirements.txt
-uvicorn backend.server:app --reload --port 8000
-```
-
-Run the workflow from the workspace and inspect the LangGraph step trace shown with the result. The agent prepares drafts only; it does not contact suppliers or change purchase orders.
+The local purchase-order workflow runs as a Python FastAPI service backed by LangChain and LangGraph. The Cloudflare Worker uses a JavaScript LangGraph implementation of the same workflow because LangGraph's Python checkpoint dependency does not have a compatible Cloudflare Python/WASM wheel. Both validate required PO fields, assess delivery risk, run configured specialists when a model is available, and prepare a review-ready supplier message. Without a model key, they use a clearly labeled template draft. Model keys entered in agent settings are sent only with that request and are not saved by the app. Workflow drafts are never sent to suppliers.
 
 ## Accounts and access
 
-The dev deployment can provide a single User login with `USER_EMAIL`, `USER_PASSWORD`, and `USER_ROLE=user`. Set these only in the dev host's server-side environment/secret settings, use a unique development password, and share it privately with the intended tester. Do not commit credential values. Additional independent named User accounts need a database-backed identity implementation.
+The dev deployment can provide a bootstrap User login with `USER_EMAIL`, `USER_PASSWORD`, and `USER_ROLE=user`. Cloudflare D1 supports separate registered Free accounts when public signup is deliberately enabled. Set bootstrap credentials only in the host's server-side secret settings, use unique passwords, and never commit credential values. Existing local file-backed accounts are not automatically copied to Cloudflare.
 
 Protect the shared dev hostname with Cloudflare Access and allow only invited team email addresses; this is an additional gate, not a replacement for app sign-in.
 
-Public self-registration is disabled by default. With `PUBLIC_SIGNUP_ENABLED=false`, the login page hides its signup link, the packages page directs users to sign in, direct visits to `/register` return to login with an explanation, and the registration API rejects requests. Keep this disabled on shared dev deployments until account storage is connected to the intended database.
+Public self-registration is disabled by default. With `PUBLIC_SIGNUP_ENABLED=false`, the login page hides its signup link, the packages page directs users to sign in, direct visits to `/register` return to login with an explanation, and the registration API rejects requests. For Cloudflare, leave signup disabled until the D1 migration has been applied and an administrator chooses to enable it.
+
+## Cloudflare Workers deployment
+
+The Next.js app is deployed with OpenNext and Wrangler. The workflow runs in the same Worker using JavaScript LangGraph; the Python backend remains available for local development. The D1 binding stores registered account metadata and password hashes only, not purchase orders or supplier records. The current dry-run bundle is below the Workers Free plan's compressed-size limit.
+
+1. Install dependencies with `npm ci`, then run `cd backend && uv sync` for the local Python backend.
+2. Authenticate with Wrangler using `npm exec -- wrangler login`, then verify the account with `npm exec -- wrangler whoami`. Never paste a Cloudflare token into chat or source files.
+3. Build and preview locally with `npm run preview`.
+4. Deploy the app with `npm run deploy`. Wrangler provisions the configured D1 database on first deployment; apply its initial schema with `npm exec -- wrangler d1 migrations apply domainbridge-users --remote`.
+5. Add authentication credentials as Worker secrets using `npm exec -- wrangler secret put AUTH_SECRET`, then repeat for `SUPERADMIN_USERNAME`, `SUPERADMIN_PASSWORD`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. Wrangler prompts for each value; do not put values in command arguments or commit them. Optional bootstrap accounts use `USER_EMAIL` / `USER_PASSWORD` and `PACKAGE1_USERNAME` / `PACKAGE1_PASSWORD`.
+6. Keep `PUBLIC_SIGNUP_ENABLED=false` unless the owner explicitly wants public registration. To enable it, update the value in `wrangler.jsonc` only after the remote D1 migration succeeds, then redeploy.
+
+The deployment uses the requested custom hostname, `domainbridge.makelifeeasy.co.in`; the `workers.dev` hostname is disabled. Wrangler creates the DNS record and certificate when deploying the custom domain, provided `makelifeeasy.co.in` is an active zone in the authenticated account and no conflicting DNS record exists. No Cloudflare Access policy is configured. For a shared workspace, add an Access policy at the hostname in addition to the application's login. The OpenNext build currently reports Node.js middleware support as experimental; verify sign-in, authorization, registration, and logout on the deployed site before using it as a shared workspace.
 
 ## Restricted free preview on Render
 
@@ -57,7 +67,7 @@ This is only a development UI preview. Render Free services can sleep when idle 
 
 Admin and Super Admin can review the user directory at `/admin/users`; it displays account identifiers, roles, packages, and creation dates, never passwords or password hashes. Super Admin alone can access `/super-admin`. Bootstrap accounts are environment-configured. See [role boundaries and responsibilities](./docs/ROLE-RESPONSIBILITIES.md) for the exact access rules.
 
-Account and procurement database integration is pending. Do not use this prototype for sensitive production data until the production data-handling controls have been reviewed.
+Cloudflare D1 account storage is supported, but production procurement-data integration is still pending. Do not use this prototype for sensitive production data until data handling, access controls, retention, recovery, and deployment settings have been reviewed.
 
 ## Packages and domain catalog
 

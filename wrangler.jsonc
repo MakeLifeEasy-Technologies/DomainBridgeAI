@@ -1,0 +1,39 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "domainbridge-ai",
+	"main": ".open-next/worker.js",
+	"compatibility_date": "2026-12-04",
+	"compatibility_flags": [
+		"nodejs_compat",
+		"global_fetch_strictly_public"
+	],
+	"workers_dev": false,
+	"routes": [
+		{
+			"pattern": "domainbridge.makelifeeasy.co.in",
+			"custom_domain": true
+		}
+	],
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	"services": [
+		{
+			"binding": "WORKER_SELF_REFERENCE",
+			"service": "domainbridge-ai"
+		}
+	],
+	"d1_databases": [
+		{
+			"binding": "USER_DB",
+			"database_name": "domainbridge-users",
+			"migrations_dir": "migrations",
+			"database_id": "4694f216-b32c-453a-b952-ae0233e491b3"
+		}
+	],
+	"vars": {
+		"CLOUDFLARE_WORKER": "true",
+		"PUBLIC_SIGNUP_ENABLED": "false"
+	}
+}
