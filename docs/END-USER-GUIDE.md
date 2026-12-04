@@ -7,10 +7,11 @@ DomainBridge AI is a procurement-workspace prototype intended to help a team bri
 ## Sign in
 
 1. Ask your workspace administrator for a Free User login.
-2. Open `/login?package=free` and sign in with the provided email and password.
-3. Use **Sign out** when finished, especially on a shared device.
+2. Open `/login?package=free` and enter the provided email and password.
+3. Enter the six-digit code sent from `info@makelifeeasy.co.in`. It expires in 10 minutes; never share it with anyone.
+4. Use **Sign out** when finished, especially on a shared device.
 
-Public account registration is disabled by default. The administrator may enable it after the Cloudflare D1 account database is prepared. Local development uses a separate encrypted file store. If sign-in is unavailable, contact the administrator; do not send passwords in support messages.
+Public account registration is controlled by the workspace administrator. New accounts are created only after the email code is verified. Local development uses a separate encrypted file store and does not require the email-code step. If sign-in is unavailable, contact the administrator; do not send passwords or verification codes in support messages.
 
 ## Use the procurement workspace
 

@@ -11,7 +11,7 @@ cp .env.example .env.local
 
 Configure the private `.env.local` before starting the app:
 
-- Set unique `SUPERADMIN_USERNAME`, `SUPERADMIN_PASSWORD`, `SUPERADMIN_ROLE=super_admin`, and `AUTH_SECRET` (at least 32 random characters).
+- Set unique `SUPERADMIN_USERNAME`, `SUPERADMIN_PASSWORD`, `SUPERADMIN_ROLE=super_admin`, and `AUTH_SECRET` (at least 32 random characters). If `SUPERADMIN_USERNAME` is not an email address, also set `SUPERADMIN_EMAIL` as its verification-code destination.
 - Set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_ROLE=admin`, and optional environment-provisioned `USER_EMAIL`, `USER_PASSWORD`, `USER_ROLE=user`, and `PACKAGE1_USERNAME` / `PACKAGE1_PASSWORD`.
 - Keep `PUBLIC_SIGNUP_ENABLED=false` until registration is backed by the intended database. Set it to `true` only in a local environment when explicitly testing registration.
 - Configure all authentication secrets privately in `.env.local`; never commit live credentials.
@@ -38,7 +38,7 @@ The local purchase-order workflow runs as a Python FastAPI service backed by Lan
 
 ## Accounts and access
 
-The dev deployment can provide a bootstrap User login with `USER_EMAIL`, `USER_PASSWORD`, and `USER_ROLE=user`. Cloudflare D1 supports separate registered Free accounts when public signup is deliberately enabled. Set bootstrap credentials only in the host's server-side secret settings, use unique passwords, and never commit credential values. Existing local file-backed accounts are not automatically copied to Cloudflare.
+The dev deployment can provide a bootstrap User login with `USER_EMAIL`, `USER_PASSWORD`, and `USER_ROLE=user`. Cloudflare D1 supports separate registered Free accounts when public signup is deliberately enabled. Signup and every password login require a six-digit email code from `info@makelifeeasy.co.in`; codes expire after 10 minutes, allow five attempts, and are limited to one send per minute and five sends per hour per address. The code hash and any pending signup password hash are stored in D1; raw codes and passwords are not stored. Local `npm run dev` keeps the previous password-only flow; email verification is enforced in the Cloudflare Worker. Set bootstrap credentials only in the host's server-side secret settings, use unique passwords, and never commit credential values. Existing local file-backed accounts are not automatically copied to Cloudflare.
 
 Protect the shared dev hostname with Cloudflare Access and allow only invited team email addresses; this is an additional gate, not a replacement for app sign-in.
 
@@ -52,8 +52,9 @@ The Next.js app is deployed with OpenNext and Wrangler. The workflow runs in the
 2. Authenticate with Wrangler using `npm exec -- wrangler login`, then verify the account with `npm exec -- wrangler whoami`. Never paste a Cloudflare token into chat or source files.
 3. Build and preview locally with `npm run preview`.
 4. Deploy the app with `npm run deploy`. Wrangler provisions the configured D1 database on first deployment; apply its initial schema with `npm exec -- wrangler d1 migrations apply domainbridge-users --remote`.
-5. Add authentication credentials as Worker secrets using `npm exec -- wrangler secret put AUTH_SECRET`, then repeat for `SUPERADMIN_USERNAME`, `SUPERADMIN_PASSWORD`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. Wrangler prompts for each value; do not put values in command arguments or commit them. Required role names (`SUPERADMIN_ROLE`, `ADMIN_ROLE`, `USER_ROLE`) are already set in `wrangler.jsonc`. Optional bootstrap accounts use `USER_EMAIL` / `USER_PASSWORD` and `PACKAGE1_USERNAME` / `PACKAGE1_PASSWORD`.
-6. Public signup is enabled in `wrangler.jsonc` at the owner's request. Set `PUBLIC_SIGNUP_ENABLED=false` and redeploy if registration should be restricted.
+5. Add authentication credentials as Worker secrets, including `AUTH_SECRET`, `SUPERADMIN_USERNAME`, `SUPERADMIN_PASSWORD`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. If `SUPERADMIN_USERNAME` is not an email address, also set `SUPERADMIN_EMAIL`; if `PACKAGE1_USERNAME` is not an email address, set `PACKAGE1_EMAIL`. Keep values out of command arguments and source files. Required role names (`SUPERADMIN_ROLE`, `ADMIN_ROLE`, `USER_ROLE`) are already set in `wrangler.jsonc`. Optional bootstrap accounts use `USER_EMAIL` / `USER_PASSWORD` and `PACKAGE1_USERNAME` / `PACKAGE1_PASSWORD`.
+6. Add and verify `makelifeeasy.co.in` in Resend, following the DNS records shown in its dashboard while preserving the existing Cloudflare Email Sending records. Store the Resend API key as the Worker secret `RESEND_API_KEY`; never commit it. The Worker sends only transactional verification messages from `info@makelifeeasy.co.in`. Set `SUPERADMIN_EMAIL` or `PACKAGE1_EMAIL` if the corresponding login username is not itself an email address.
+7. Public signup is enabled in `wrangler.jsonc` at the owner's request. Set `PUBLIC_SIGNUP_ENABLED=false` and redeploy if registration should be restricted.
 
 The deployment uses the requested custom hostname, `domainbridge.makelifeeasy.co.in`; the `workers.dev` hostname is disabled. Wrangler creates the DNS record and certificate when deploying the custom domain, provided `makelifeeasy.co.in` is an active zone in the authenticated account and no conflicting DNS record exists. No Cloudflare Access policy is configured. For a shared workspace, add an Access policy at the hostname in addition to the application's login. The OpenNext build currently reports Node.js middleware support as experimental; verify sign-in, authorization, registration, and logout on the deployed site before using it as a shared workspace.
 

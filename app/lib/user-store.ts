@@ -70,6 +70,11 @@ export class DuplicateUserError extends Error {
   }
 }
 
+export type FreeUserPasswordHash = {
+  passwordSalt: string;
+  passwordHash: string;
+};
+
 function getEncryptionKey(): Buffer {
   const encodedKey = process.env.USER_STORE_ENCRYPTION_KEY;
   if (!encodedKey) {
@@ -260,11 +265,17 @@ async function withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function createFreeUser(email: string, password: string): Promise<void> {
-  const database = await getCloudflareDatabase();
+export async function hashFreeUserPassword(password: string): Promise<FreeUserPasswordHash> {
   const passwordSalt = randomBytes(16).toString("base64url");
   const passwordHash = (await derivePasswordHash(password, passwordSalt)).toString("base64url");
+  return { passwordSalt, passwordHash };
+}
 
+export async function createFreeUserWithPasswordHash(
+  email: string,
+  passwordHash: FreeUserPasswordHash,
+): Promise<void> {
+  const database = await getCloudflareDatabase();
   if (database) {
     const result = await database.prepare(
       `INSERT INTO users (id, email, role, package, password_salt, password_hash, created_at)
@@ -273,8 +284,8 @@ export async function createFreeUser(email: string, password: string): Promise<v
     ).bind(
       randomBytes(16).toString("hex"),
       email,
-      passwordSalt,
-      passwordHash,
+      passwordHash.passwordSalt,
+      passwordHash.passwordHash,
       new Date().toISOString(),
     ).run();
 
@@ -295,12 +306,28 @@ export async function createFreeUser(email: string, password: string): Promise<v
       email,
       role: "user",
       package: "free",
-      passwordSalt,
-      passwordHash,
+      passwordSalt: passwordHash.passwordSalt,
+      passwordHash: passwordHash.passwordHash,
       createdAt: new Date().toISOString(),
     };
     await writeUsers([...users, user]);
   });
+}
+
+export async function createFreeUser(email: string, password: string): Promise<void> {
+  return createFreeUserWithPasswordHash(email, await hashFreeUserPassword(password));
+}
+
+export async function freeUserExists(email: string): Promise<boolean> {
+  const database = await getCloudflareDatabase();
+  if (database) {
+    const user = await database.prepare(
+      "SELECT 1 AS present FROM users WHERE email = ? LIMIT 1",
+    ).bind(email).first<{ present: number }>();
+    return user !== null;
+  }
+
+  return (await readUsers()).some((user) => user.email === email);
 }
 
 export async function authenticateFreeUser(email: string, password: string): Promise<StoredUser | null> {

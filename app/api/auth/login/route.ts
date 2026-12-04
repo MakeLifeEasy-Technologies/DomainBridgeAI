@@ -1,6 +1,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { createSessionToken, SESSION_COOKIE, SESSION_DURATION_SECONDS, type UserRole } from "@/app/lib/auth";
+import type { UserRole } from "@/app/lib/auth";
+import { createAuthenticatedResponse } from "@/app/lib/auth-response";
+import {
+  AuthChallengeError,
+  issueAuthCode,
+  requiresEmailVerification,
+} from "@/app/lib/auth-challenges";
 import { authenticateFreeUser } from "@/app/lib/user-store";
 
 export const runtime = "nodejs";
@@ -11,31 +17,12 @@ function passwordsMatch(provided: string, configured: string): boolean {
   return timingSafeEqual(providedHash, configuredHash);
 }
 
-async function createLoginResponse(
-  email: string,
-  role: UserRole,
-  packageName: "free" | "package1",
-  secret: string,
-) {
-  const token = await createSessionToken(
-    {
-      email,
-      role,
-      package: packageName,
-      expiresAt: Date.now() + SESSION_DURATION_SECONDS * 1000,
-    },
-    secret,
-  );
-  const response = NextResponse.json({ email, role, package: packageName });
-  response.cookies.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_DURATION_SECONDS,
-  });
-  response.headers.set("Cache-Control", "no-store");
-  return response;
+function response(body: unknown, status: number): NextResponse {
+  return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+function isEmailAddress(value: string): boolean {
+  return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 export async function POST(request: Request) {
@@ -44,28 +31,36 @@ export async function POST(request: Request) {
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Enter a valid email and password." }, { status: 400 });
+    return response({ error: "Enter a valid email and password." }, 400);
   }
 
   const submittedIdentifier = typeof body.username === "string"
     ? body.username.trim().toLowerCase()
     : typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   if (!submittedIdentifier || typeof body.password !== "string") {
-    return NextResponse.json({ error: "Enter a valid email and password." }, { status: 400 });
+    return response({ error: "Enter a valid email and password." }, 400);
   }
 
   const submittedPassword = body.password;
-  const secret = process.env.AUTH_SECRET;
   const requestedPackage = body.package === "package1" ? "package1" : "free";
+  const secret = process.env.AUTH_SECRET;
+
+  if (!secret || secret.length < 32) {
+    return response(
+      { error: "Authentication is not configured. Set AUTH_SECRET to a unique value of at least 32 characters." },
+      503,
+    );
+  }
 
   if (requestedPackage === "package1") {
     const username = process.env.PACKAGE1_USERNAME;
     const password = process.env.PACKAGE1_PASSWORD;
+    const verificationEmail = process.env.PACKAGE1_EMAIL;
 
-    if (!secret || secret.length < 32 || !username || !password) {
-      return NextResponse.json(
-        { error: "Package 1 sign-in is not configured. Set PACKAGE1_USERNAME, PACKAGE1_PASSWORD, and AUTH_SECRET." },
-        { status: 503 },
+    if (!username || !password) {
+      return response(
+        { error: "Package 1 sign-in is not configured. Set PACKAGE1_USERNAME and PACKAGE1_PASSWORD." },
+        503,
       );
     }
 
@@ -73,24 +68,45 @@ export async function POST(request: Request) {
       username.trim().toLowerCase() !== submittedIdentifier
       || !passwordsMatch(submittedPassword, password)
     ) {
-      return NextResponse.json({ error: "Username or password is incorrect." }, { status: 401 });
+      return response({ error: "Username or password is incorrect." }, 401);
     }
 
-    return createLoginResponse(username.trim(), "user", "package1", secret);
+    if (!requiresEmailVerification()) {
+      return createAuthenticatedResponse(username.trim(), "user", "package1", secret);
+    }
+
+    const destinationEmail = (verificationEmail || username).trim().toLowerCase();
+    if (!isEmailAddress(destinationEmail)) {
+      return response(
+        { error: "Package 1 sign-in needs a valid PACKAGE1_EMAIL for verification codes." },
+        503,
+      );
+    }
+
+    try {
+      const challenge = await issueAuthCode({
+        email: destinationEmail,
+        sessionEmail: username.trim(),
+        purpose: "login",
+        role: "user",
+        packageName: "package1",
+      });
+      return response({ ...challenge, expiresInSeconds: 10 * 60 }, 202);
+    } catch (error) {
+      if (error instanceof AuthChallengeError) {
+        return response({ error: error.message }, error.status);
+      }
+
+      console.error("Unable to start Package 1 sign-in verification.", error);
+      return response({ error: "Unable to start sign-in verification. Please try again later." }, 503);
+    }
   }
 
-  const accounts: Array<{ username: string | undefined; password: string | undefined; role: UserRole; configuredRole: string | undefined }> = [
-    { username: process.env.SUPERADMIN_USERNAME, password: process.env.SUPERADMIN_PASSWORD, role: "super_admin", configuredRole: process.env.SUPERADMIN_ROLE },
-    { username: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD, role: "admin", configuredRole: process.env.ADMIN_ROLE },
-    { username: process.env.USER_EMAIL, password: process.env.USER_PASSWORD, role: "user", configuredRole: process.env.USER_ROLE },
+  const accounts: Array<{ username: string | undefined; verificationEmail: string | undefined; password: string | undefined; role: UserRole; configuredRole: string | undefined }> = [
+    { username: process.env.SUPERADMIN_USERNAME, verificationEmail: process.env.SUPERADMIN_EMAIL, password: process.env.SUPERADMIN_PASSWORD, role: "super_admin", configuredRole: process.env.SUPERADMIN_ROLE },
+    { username: process.env.ADMIN_EMAIL, verificationEmail: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD, role: "admin", configuredRole: process.env.ADMIN_ROLE },
+    { username: process.env.USER_EMAIL, verificationEmail: process.env.USER_EMAIL, password: process.env.USER_PASSWORD, role: "user", configuredRole: process.env.USER_ROLE },
   ];
-
-  if (!secret || secret.length < 32) {
-    return NextResponse.json(
-      { error: "Authentication is not configured. Set AUTH_SECRET to a unique value of at least 32 characters." },
-      { status: 503 },
-    );
-  }
 
   const account = accounts.find((candidate) =>
     candidate.username?.trim().toLowerCase() === submittedIdentifier,
@@ -100,29 +116,72 @@ export async function POST(request: Request) {
     try {
       const registeredUser = await authenticateFreeUser(submittedIdentifier, submittedPassword);
       if (!registeredUser) {
-        return NextResponse.json({ error: "Username or password is incorrect." }, { status: 401 });
+        return response({ error: "Username or password is incorrect." }, 401);
       }
 
-      return createLoginResponse(registeredUser.email, "user", "free", secret);
+      if (!requiresEmailVerification()) {
+        return createAuthenticatedResponse(registeredUser.email, "user", "free", secret);
+      }
+
+      const challenge = await issueAuthCode({
+        email: registeredUser.email,
+        sessionEmail: registeredUser.email,
+        purpose: "login",
+        role: "user",
+        packageName: "free",
+      });
+      return response({ ...challenge, expiresInSeconds: 10 * 60 }, 202);
     } catch (error) {
+      if (error instanceof AuthChallengeError) {
+        return response({ error: error.message }, error.status);
+      }
+
       console.error("Unable to authenticate a Free account.", error);
-      return NextResponse.json(
+      return response(
         { error: "Free account sign-in is temporarily unavailable. Contact the workspace administrator." },
-        { status: 503 },
+        503,
       );
     }
   }
 
   if (!account.password || account.configuredRole !== account.role) {
-    return NextResponse.json(
+    return response(
       { error: "This account is not configured. Check its credentials and role in the private environment file." },
-      { status: 503 },
+      503,
     );
   }
 
   if (!passwordsMatch(submittedPassword, account.password)) {
-    return NextResponse.json({ error: "Username or password is incorrect." }, { status: 401 });
+    return response({ error: "Username or password is incorrect." }, 401);
   }
 
-  return createLoginResponse(account.username.trim(), account.role, "free", secret);
+  if (!requiresEmailVerification()) {
+    return createAuthenticatedResponse(account.username.trim(), account.role, "free", secret);
+  }
+
+  const destinationEmail = (account.verificationEmail || account.username).trim().toLowerCase();
+  if (!isEmailAddress(destinationEmail)) {
+    return response(
+      { error: "This workspace account needs a valid email address for verification codes." },
+      503,
+    );
+  }
+
+  try {
+    const challenge = await issueAuthCode({
+      email: destinationEmail,
+      sessionEmail: account.username.trim(),
+      purpose: "login",
+      role: account.role,
+      packageName: "free",
+    });
+    return response({ ...challenge, expiresInSeconds: 10 * 60 }, 202);
+  } catch (error) {
+    if (error instanceof AuthChallengeError) {
+      return response({ error: error.message }, error.status);
+    }
+
+    console.error("Unable to start workspace sign-in verification.", error);
+    return response({ error: "Unable to start sign-in verification. Please try again later." }, 503);
+  }
 }

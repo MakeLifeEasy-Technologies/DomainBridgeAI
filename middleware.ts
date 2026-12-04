@@ -8,6 +8,8 @@ export async function middleware(request: NextRequest) {
     pathname === "/api/auth/login"
     || pathname === "/api/auth/logout"
     || pathname === "/api/auth/session"
+    || pathname === "/api/auth/verify-code"
+    || pathname === "/api/auth/resend-code"
   ) {
     return NextResponse.next();
   }

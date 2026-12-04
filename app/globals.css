@@ -568,6 +568,36 @@ textarea {
   line-height: 1.5;
 }
 
+.login-form .login-status {
+  margin: 0 0 5px;
+  color: #446d56;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.login-secondary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.login-secondary-actions button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #446d56;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.login-secondary-actions button:disabled {
+  cursor: wait;
+  opacity: .6;
+}
+
 .login-submit {
   display: flex;
   height: 48px;
