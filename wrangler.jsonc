@@ -34,6 +34,9 @@
 	],
 	"vars": {
 		"CLOUDFLARE_WORKER": "true",
+		"SUPERADMIN_ROLE": "super_admin",
+		"ADMIN_ROLE": "admin",
+		"USER_ROLE": "user",
 		"PUBLIC_SIGNUP_ENABLED": "false"
 	}
 }
